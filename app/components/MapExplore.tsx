@@ -58,7 +58,7 @@ export function useExplorePlaces(names: NameLookup) {
       if (p.rank !== 0) continue;
       const cat = placeCat(p);
       if (!cat) continue;
-      const key = `${p.name.toLowerCase()}|${p.context}`;
+      const key = p.id;
       if (seen.has(key)) continue;
       seen.add(key);
       places.push({ ...p, cat });
@@ -79,7 +79,7 @@ function searchPlaces(query: string, index: Place[], places: ExplorePlace[]): Pl
   if (!q) return [];
   const out: Place[] = [];
   const add = (p: Place) => {
-    if (!out.some((o) => o.id === p.id || (o.name === p.name && o.context === p.context))) out.push(p);
+    if (!out.some((o) => o.id === p.id)) out.push(p);
   };
   scorePlaces(q, index)
     .filter((s) => s.place.rank <= 1)

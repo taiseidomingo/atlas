@@ -2,6 +2,7 @@ import { campusGraph } from "./graph";
 import { buildingById, buildingOfNode, campusShapes } from "./mapData";
 import type { BuildingId } from "./mapData";
 import { buildingDisplayName, displayName, floorDisplayName } from "./locationNames";
+import { nearestBuilding, sharesOutdoorName } from "./landmarks";
 
 export interface PlaceInfo {
   id: string;
@@ -96,11 +97,16 @@ export function getPlaceInfo(
     id === "Gate 2"
       ? `North entrance of the campus, close to the ${buildingDisplayName(names, "hm", "HM building")} and ${buildingDisplayName(names, "ctmo", "CTMO")}.`
       : DESCRIPTIONS[id] ?? `${shape?.type ?? "Location"} on the campus grounds.`;
+  const near = sharesOutdoorName(id, (nid, fallback) => displayName(names, nid, fallback))
+    ? nearestBuilding(id)
+    : null;
   return {
     id,
     name: displayName(names, id, node.name),
     type: shape?.type ?? "Location",
-    place: "Campus grounds",
+    place: near
+      ? `Campus grounds, near the ${buildingDisplayName(names, near, buildingById[near].name)}`
+      : "Campus grounds",
     description,
     photos,
   };

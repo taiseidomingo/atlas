@@ -691,10 +691,10 @@ const clSFloor: FloorPlan = {
   bounds: { x: 0, y: 0, w: 8000, h: 4500 },
   open: [],
   rooms: [
-    room("cl-1", "CL 1", 5336, 1200, 1400, 1500, "Classroom", "CL-S-1"),
-    room("cl-2", "CL 2", 3876, 1200, 1400, 1500, "Classroom", "CL-S-2"),
-    room("cl-3", "CL 3", 2416, 1200, 1400, 1500, "Classroom", "CL-S-3"),
-    room("cl-4", "CL 4", 956, 1200, 1400, 1500, "Classroom", "CL-S-4"),
+    room("cl-1", "CL 1", 5336, 1200, 1400, 1500, "CL Laboratory Room", "CL-S-1"),
+    room("cl-2", "CL 2", 3876, 1200, 1400, 1500, "CL Laboratory Room", "CL-S-2"),
+    room("cl-3", "CL 3", 2416, 1200, 1400, 1500, "CL Laboratory Room", "CL-S-3"),
+    room("cl-4", "CL 4", 956, 1200, 1400, 1500, "CL Laboratory Room", "CL-S-4"),
     room("stairs", "Stairs", 7200, 2100, 450, 750, "Stairs", "CL-S-STAIRS"),
   ],
 };
@@ -705,10 +705,10 @@ const clNFloor: FloorPlan = {
   bounds: { x: 0, y: 0, w: 8000, h: 4500 },
   open: [],
   rooms: [
-    room("cl-5", "CL 5", 5336, 1250, 1400, 1500, "Classroom", "CL-N-5"),
-    room("cl-6", "CL 6", 3876, 1250, 1400, 1500, "Classroom", "CL-N-6"),
-    room("cl-7", "CL 7", 2416, 1250, 1400, 1500, "Classroom", "CL-N-7"),
-    room("cl-8", "CL 8", 956, 1250, 1400, 1500, "Classroom", "CL-N-8"),
+    room("cl-5", "CL 5", 5336, 1250, 1400, 1500, "CL Lecture Room", "CL-N-5"),
+    room("cl-6", "CL 6", 3876, 1250, 1400, 1500, "CL Lecture Room", "CL-N-6"),
+    room("cl-7", "CL 7", 2416, 1250, 1400, 1500, "CL Lecture Room", "CL-N-7"),
+    room("cl-8", "CL 8", 956, 1250, 1400, 1500, "CL Lecture Room", "CL-N-8"),
     room("stairs", "Stairs", 7200, 2150, 450, 750, "Stairs", "CL-N-STAIRS"),
   ],
 };
@@ -719,9 +719,9 @@ const ctmoFloor: FloorPlan = {
   bounds: { x: 0, y: 0, w: 8000, h: 4500 },
   open: [],
   rooms: [
-    room("ctmo-1", "CTMO 1", 1650, 900, 980, 2300, "Office", "CTMO-1"),
-    room("ctmo-2", "CTMO 2", 2630, 900, 980, 2300, "Office", "CTMO-2"),
-    room("ctmo-3", "CTMO 3", 3610, 900, 980, 2300, "Office", "CTMO-3"),
+    room("ctmo-1", "CTMO 1", 1650, 900, 980, 2300, "Classroom", "CTMO-1"),
+    room("ctmo-2", "CTMO 2", 2630, 900, 980, 2300, "Classroom", "CTMO-2"),
+    room("ctmo-3", "CTMO 3", 3610, 900, 980, 2300, "Classroom", "CTMO-3"),
     room(
       "ctmo-gad",
       "GAD & Knowledge Management",
@@ -957,13 +957,13 @@ export const campusShapes: CampusShape[] = [
   },
   {
     id: "cr-north",
-    label: "CR",
+    label: "Comfort Room",
     x: 1604,
     y: 3352,
     w: 244,
     h: 284,
     tone: "soft",
-    type: "Comfort room",
+    type: "Comfort Room",
     nodeId: "Comfort room north",
   },
   {
@@ -1047,13 +1047,13 @@ export const campusShapes: CampusShape[] = [
   },
   {
     id: "cr-south",
-    label: "CR",
+    label: "Comfort Room",
     x: 3456,
     y: 4144,
     w: 604,
     h: 324,
     tone: "soft",
-    type: "Comfort room",
+    type: "Comfort Room",
     nodeId: "Comfort room south",
   },
   {

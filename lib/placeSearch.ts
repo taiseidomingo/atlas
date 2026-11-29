@@ -2,6 +2,7 @@ import { campusGraph } from "./graph";
 import { buildingById, buildingOfNode, buildings, campusShapes } from "./mapData";
 import type { BuildingId } from "./mapData";
 import type { NameLookup } from "./routeGuide";
+import { nearestBuilding, sharesOutdoorName } from "./landmarks";
 
 /**
  * Searchable index of every place on the campus map (gates, buildings,
@@ -173,6 +174,13 @@ export function buildPlaceIndex(names: NameLookup): Place[] {
       }
     } else {
       type = outdoorTypes.get(n.id) ?? (n.kind === "gate" ? "Campus gate" : "Location");
+      // Two outdoor places with one name: say which building each is near.
+      const near = sharesOutdoorName(n.id, names.place) ? nearestBuilding(n.id) : null;
+      if (near) {
+        const nearName = names.building(near, buildingById[near].name);
+        context = `Campus grounds, near the ${nearName}`;
+        contextTokens = [...contextTokens, ...significant(tokenize(`near ${nearName}`))];
+      }
     }
     places.push({
       id: n.id,

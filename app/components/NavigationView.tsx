@@ -160,7 +160,7 @@ function PlaceCard({
   const category = roomCategory(info.type, info.name);
   const building = info.buildingId
     ? buildingDisplayName(names, info.buildingId, info.place.split(",")[0])
-    : "Campus grounds";
+    : info.place;
   const floorName =
     info.buildingId && info.floor
       ? floorDisplayName(names, info.buildingId, info.floor, info.place.split(",").slice(1).join(",").trim())
@@ -218,7 +218,8 @@ function PlaceCard({
               <dt>Type</dt>
               <dd>
                 {info.type}
-                {CATEGORY_LABEL[category] !== info.type && category !== "other"
+                {category !== "other" &&
+                !info.type.toLowerCase().includes(CATEGORY_LABEL[category].toLowerCase().split(" ")[0])
                   ? ` (${CATEGORY_LABEL[category].toLowerCase()})`
                   : ""}
               </dd>

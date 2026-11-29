@@ -454,7 +454,7 @@ function buildCampusGraph(): CampusGraph {
     },
     {
       id: "Comfort room north",
-      name: "Comfort room (North)",
+      name: "Comfort Room",
       x: 1726,
       y: 3352,
       kind: "entrance",
@@ -462,7 +462,7 @@ function buildCampusGraph(): CampusGraph {
     },
     {
       id: "Comfort room south",
-      name: "Comfort room (South)",
+      name: "Comfort Room",
       x: 3758,
       y: 4144,
       kind: "entrance",

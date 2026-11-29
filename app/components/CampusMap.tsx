@@ -818,7 +818,7 @@ export function roomCategory(type: string, name: string): RoomCategory {
   if (/comfort|\bcr\b|toilet|restroom/.test(t)) return "cr";
   if (/\blab\b|laborator/.test(t)) return "lab";
   if (/storage|stock|stockroom/.test(t)) return "storage";
-  if (/classroom|^room\b|\brm\b|\broom \d|\bcl \d|\bhm \d/.test(t)) return "classroom";
+  if (/classroom|lecture|^room\b|\brm\b|\broom \d|\bcl \d|\bhm \d/.test(t)) return "classroom";
   if (
     /office|dept|department|registrar|cashier|guidance|osas|dean|admission|security|discipline|faculty|csg|\bido\b|\bmis\b|research|development|services|alumni|management|military|sports/.test(
       t,
@@ -1984,6 +1984,22 @@ export default function CampusMap({
       ),
     ),
   ];
+  // Legend wording: a category's own room type when every room of it on
+  // this floor shares one ("CL Laboratory Room"), else the category name.
+  const floorCategoryLabel = (c: RoomCategory): string => {
+    const types = new Set(
+      plan.rooms
+        .filter(
+          (room) =>
+            roomCategory(
+              room.type,
+              displayName(roomNames, room.nodeId ?? syntheticRoomNameKey(buildingId, floor, room.id), room.label),
+            ) === c,
+        )
+        .map((room) => room.type),
+    );
+    return types.size === 1 ? [...types][0] : CATEGORY_LABEL[c];
+  };
   const floorHasClaimable = plan.rooms.some((room) => !!room.nodeId && !!nodeById.get(room.nodeId)?.claimable);
 
   // Which floors of this building the route uses, and where it starts / ends.
@@ -3275,7 +3291,7 @@ export default function CampusMap({
                     {floorCategories.map((c) => (
                       <li key={c}>
                         <span className={`${styles.swatch} ${styles[`sw_${c}`]}`} aria-hidden="true" />
-                        {CATEGORY_LABEL[c]}
+                        {floorCategoryLabel(c)}
                       </li>
                     ))}
                     <li>
