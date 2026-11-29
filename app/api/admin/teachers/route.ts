@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listEnvTeacherNames, requireAdmin, reservedUsernames } from "@/lib/auth";
+import {
+  listEnvTeacherNames,
+  requireAdmin,
+  requireSuperAdmin,
+  reservedUsernames,
+} from "@/lib/auth";
 import { createTeacherAccount, listTeacherAccounts } from "@/lib/teacherAccounts";
 import { withSharedState } from "@/lib/persist";
 
 export const runtime = "nodejs";
 
-// Teacher account records are admin-only. Password hashes never leave the server.
+// Faculty account records: Admins may view them, only the Super Admin may
+// create or change them. Password hashes never leave the server.
 async function handleGET(request: NextRequest) {
   const denied = requireAdmin(request);
   if (denied) return denied;
@@ -20,7 +26,7 @@ async function handleGET(request: NextRequest) {
 }
 
 async function handlePOST(request: NextRequest) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {

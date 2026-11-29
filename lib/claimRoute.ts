@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getProfessorIdentity, getSession } from "./auth";
+import { getProfessorIdentity, getSession, permissionsFor } from "./auth";
 import { claimRoom, listReservations, releaseRoom } from "./reservation";
 import { listRenamedRoomNames } from "./roomAdmin";
 import { withSharedState } from "./persist";
@@ -19,9 +19,11 @@ async function handlePOST(request: NextRequest) {
       { error: "Please log in as a teacher." },
       { status: 401 },
     );
-  if (session?.role === "admin") {
+  // Teachers and Admins (promoted teachers) claim rooms; the Super Admin
+  // login is not a faculty member.
+  if (!permissionsFor(session?.role).claimRooms) {
     return NextResponse.json(
-      { error: "Admin accounts cannot claim rooms." },
+      { error: "The Super Admin account cannot claim rooms." },
       { status: 403 },
     );
   }
@@ -60,9 +62,9 @@ async function handleDELETE(request: NextRequest) {
       { error: "Please log in as a teacher." },
       { status: 401 },
     );
-  if (session?.role === "admin") {
+  if (!permissionsFor(session?.role).claimRooms) {
     return NextResponse.json(
-      { error: "Admin accounts cannot manage room claims." },
+      { error: "The Super Admin account cannot manage room claims." },
       { status: 403 },
     );
   }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireSuperAdmin } from "@/lib/auth";
 import { ExtractionError, SUPPORTED_EXTENSIONS } from "@/lib/documentText";
 import { addDoc, listDocs, MAX_UPLOAD_BYTES } from "@/lib/knowledgeBase";
 import { readUpload } from "@/lib/knowledgeUpload";
@@ -8,7 +8,7 @@ import { withSharedState } from "@/lib/persist";
 export const runtime = "nodejs";
 
 async function handleGET(request: NextRequest) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   return NextResponse.json(
     { docs: listDocs(), extensions: SUPPORTED_EXTENSIONS, maxBytes: MAX_UPLOAD_BYTES },
@@ -18,7 +18,7 @@ async function handleGET(request: NextRequest) {
 
 /** Add a document: multipart `file` (+ `title`) or JSON { title, text }. */
 async function handlePOST(request: NextRequest) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   try {
     const upload = await readUpload(request);

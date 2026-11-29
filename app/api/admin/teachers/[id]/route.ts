@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin, reservedUsernames } from "@/lib/auth";
-import { finishProfessorActivities } from "@/lib/activityLog";
+import { requireSuperAdmin, reservedUsernames } from "@/lib/auth";
+import { deleteProfessorActivities, finishProfessorActivities } from "@/lib/activityLog";
 import { listReservations, releaseRoom } from "@/lib/reservation";
 import { syncTeacherSchedules, unlinkTeacherSchedules } from "@/lib/faculty";
 import {
@@ -30,7 +30,7 @@ function releaseTeacherRooms(displayName: string) {
  * returned once in the response.
  */
 async function handlePATCH(request: NextRequest, context: Context) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   const { id } = await context.params;
   const body = await request.json().catch(() => null);
@@ -73,17 +73,26 @@ async function handlePATCH(request: NextRequest, context: Context) {
   return NextResponse.json({ account: result.value });
 }
 
+/**
+ * Remove a faculty account (Super Admin only). With ?activities=delete the
+ * faculty member's room activity history is permanently deleted too;
+ * otherwise it is kept. Other faculty members' records are never touched.
+ */
 async function handleDELETE(request: NextRequest, context: Context) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   const { id } = await context.params;
+  const withActivities = new URL(request.url).searchParams.get("activities") === "delete";
   const account = findTeacherById(id);
   if (!account || !deleteTeacherAccount(id)) {
     return NextResponse.json({ error: "Teacher account not found." }, { status: 404 });
   }
   releaseTeacherRooms(account.displayName);
   unlinkTeacherSchedules(id);
-  return NextResponse.json({ ok: true });
+  const activitiesDeleted = withActivities
+    ? deleteProfessorActivities({ username: account.username, displayName: account.displayName })
+    : 0;
+  return NextResponse.json({ ok: true, activitiesDeleted });
 }
 
 export const PATCH = withSharedState(handlePATCH);

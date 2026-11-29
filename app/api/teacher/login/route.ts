@@ -33,7 +33,7 @@ async function handlePOST(request: NextRequest) {
 
   const response = NextResponse.json({
     teacher: login.session.name,
-    admin: login.session.role === "admin",
+    role: login.session.role,
   });
   attachSession(response, login);
   return response;

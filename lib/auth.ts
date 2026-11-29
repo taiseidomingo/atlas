@@ -35,7 +35,16 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ha, hb);
 }
 
-export type Role = "admin" | "teacher";
+/**
+ * Account roles, highest first:
+ *  - superadmin: the server-configured admin login (ADMIN_USERNAME / ADMIN_PIN).
+ *    Full control; the only role that creates faculty accounts, manages the
+ *    chatbot knowledge base and grants or revokes Admin.
+ *  - admin: a teacher account the Super Admin promoted. Keeps every teacher
+ *    feature (room claims) and adds the Admin Dashboard, minus the above.
+ *  - teacher: a faculty account; claims rooms, no admin features.
+ */
+export type Role = "superadmin" | "admin" | "teacher";
 
 export interface Session {
   /** Display name shown in the UI and recorded on room claims. */
@@ -43,6 +52,31 @@ export interface Session {
   /** Stable login id (lower-case username). */
   id: string;
   role: Role;
+}
+
+/** What each role may do; the server checks these on every request. */
+export interface Permissions {
+  /** Admin Dashboard: room usage, activity logs, map, schedules, departments. */
+  adminDashboard: boolean;
+  /** Teacher features: claim and release rooms, Teacher Dashboard. */
+  claimRooms: boolean;
+  /** Create, edit, deactivate and delete faculty accounts. */
+  manageAccounts: boolean;
+  /** Promote teachers to Admin and revoke it. */
+  manageRoles: boolean;
+  /** Chatbot FAQ & knowledge base. */
+  manageKnowledge: boolean;
+}
+
+export function permissionsFor(role: Role | null | undefined): Permissions {
+  const superAdmin = role === "superadmin";
+  return {
+    adminDashboard: superAdmin || role === "admin",
+    claimRooms: role === "admin" || role === "teacher",
+    manageAccounts: superAdmin,
+    manageRoles: superAdmin,
+    manageKnowledge: superAdmin,
+  };
 }
 
 /** Teacher accounts configured through the TEACHER_ACCOUNTS env variable. */
@@ -117,7 +151,7 @@ export function verifyLogin(name: string, pin: string): LoginResult {
     const expected = adminPinValue();
     const ok = safeEqual(pin, expected ?? randomBytes(8).toString("hex"));
     return expected && ok
-      ? { ok: true, session: { name: adminName(), id: adminName(), role: "admin" } }
+      ? { ok: true, session: { name: adminName(), id: adminName(), role: "superadmin" } }
       : { ok: false, error: WRONG };
   }
 
@@ -126,7 +160,11 @@ export function verifyLogin(name: string, pin: string): LoginResult {
     const { account } = managed;
     return {
       ok: true,
-      session: { name: account.displayName, id: account.username, role: "teacher" },
+      session: {
+        name: account.displayName,
+        id: account.username,
+        role: account.isAdmin === true ? "admin" : "teacher",
+      },
       account: { id: account.id, version: account.sessionVersion },
     };
   }
@@ -150,7 +188,10 @@ export function attachSession(response: NextResponse, login: Extract<LoginResult
     JSON.stringify({
       t: login.session.name,
       i: login.session.id,
-      r: login.session.role,
+      // "admin" in the cookie means the Super Admin login (kept for existing
+      // cookies). A teacher's Admin role is never stored here: it is read
+      // from the account on every request, so changes apply immediately.
+      r: login.session.role === "superadmin" ? "admin" : "teacher",
       ...(login.account ? { a: login.account.id, v: login.account.version } : {}),
       e: Date.now() + SESSION_SECONDS * 1000,
     }),
@@ -190,22 +231,23 @@ export function getSession(request: NextRequest): Session | null {
     // Dashboard-managed accounts: reject sessions of deactivated, deleted or
     // reset accounts.
     let name: string = data.t;
+    let promoted = false;
     if (typeof data.a === "string") {
       if (typeof data.v !== "number" || !teacherSessionValid(data.a, data.v)) return null;
+      const account = findTeacherById(data.a);
       // Use the current display name in case an admin renamed the account.
-      name = findTeacherById(data.a)?.displayName ?? name;
+      name = account?.displayName ?? name;
+      // Admin privileges come from the account itself, so a promotion or a
+      // revocation takes effect on the very next request.
+      promoted = account?.isAdmin === true;
     } else if (data.r !== "admin" && findTeacherByUsername(id)) {
       // A legacy cookie must not stand in for a managed account.
       return null;
     }
-    const role: Role =
-      data.r === "admin" || data.r === "teacher"
-        ? data.r
-        : id === adminName()
-          ? "admin"
-          : "teacher";
-    // An admin session is only valid for the configured admin login.
-    if (role === "admin" && id !== adminName()) return null;
+    const superAdmin = data.r === "admin" || (data.r === undefined && id === adminName());
+    // A Super Admin session is only valid for the configured admin login.
+    if (superAdmin && id !== adminName()) return null;
+    const role: Role = superAdmin ? "superadmin" : promoted ? "admin" : "teacher";
     return { name, id, role };
   } catch {
     return null;
@@ -216,15 +258,30 @@ export function getTeacher(request: NextRequest): string | null {
   return getSession(request)?.name ?? null;
 }
 
+/** Signed in as an Admin or the Super Admin (Admin Dashboard access). */
 export function isAdminRequest(request: NextRequest): boolean {
-  return getSession(request)?.role === "admin";
+  return permissionsFor(getSession(request)?.role).adminDashboard;
 }
 
-/** Returns a 403 response unless the request comes from a signed-in admin. */
+export function isSuperAdminRequest(request: NextRequest): boolean {
+  return getSession(request)?.role === "superadmin";
+}
+
+/** 403 unless the request comes from an Admin or the Super Admin. */
 export function requireAdmin(request: NextRequest): NextResponse | null {
   return isAdminRequest(request)
     ? null
     : NextResponse.json({ error: "Admin access required." }, { status: 403 });
+}
+
+/**
+ * 403 unless the request comes from the Super Admin. Guards faculty account
+ * management, role changes and the chatbot knowledge base.
+ */
+export function requireSuperAdmin(request: NextRequest): NextResponse | null {
+  return isSuperAdminRequest(request)
+    ? null
+    : NextResponse.json({ error: "Only the Super Admin can do this." }, { status: 403 });
 }
 
 export function getProfessorIdentity(

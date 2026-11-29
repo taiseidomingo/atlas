@@ -20,6 +20,12 @@ export interface TeacherAccount {
   department: string;
   passwordHash: string;
   active: boolean;
+  /**
+   * Admin privileges granted by the Super Admin. An Admin is still a
+   * teacher (same account, same room claims); this only adds access to the
+   * Admin Dashboard. Missing on accounts saved before roles existed.
+   */
+  isAdmin?: boolean;
   sessionVersion: number;
   createdAt: string;
   updatedAt: string;
@@ -97,7 +103,7 @@ function passwordMatches(password: string, stored: string): boolean {
 export function toPublic(account: TeacherAccount): PublicTeacherAccount {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { passwordHash, ...rest } = account;
-  return rest;
+  return { ...rest, isAdmin: account.isAdmin === true };
 }
 
 export function normalizeUsername(value: string): string {
@@ -193,6 +199,7 @@ export function createTeacherAccount(
     department,
     passwordHash: hashPassword(input.password as string),
     active: input.active === false ? false : true,
+    isAdmin: false,
     sessionVersion: 1,
     createdAt: now,
     updatedAt: now,
@@ -241,6 +248,21 @@ export function updateTeacherAccount(
     next.sessionVersion += 1;
   }
   next.updatedAt = new Date().toISOString();
+  const copy = [...accounts];
+  copy[index] = next;
+  save(copy);
+  return { ok: true, value: toPublic(next) };
+}
+
+/**
+ * Grant or revoke Admin privileges. The account, its password and its room
+ * claims stay as they are; sessions pick the new role up on their next request.
+ */
+export function setTeacherAdmin(id: string, isAdmin: boolean): Result<PublicTeacherAccount> {
+  const accounts = load();
+  const index = accounts.findIndex((account) => account.id === id);
+  if (index < 0) return { ok: false, error: "Teacher account not found." };
+  const next = { ...accounts[index], isAdmin, updatedAt: new Date().toISOString() };
   const copy = [...accounts];
   copy[index] = next;
   save(copy);

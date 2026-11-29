@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AdminDashboard from "../components/admin/AdminDashboard";
 import Icon from "../components/Icon";
@@ -16,10 +16,47 @@ interface Room {
   place: string;
 }
 
+type Role = "superadmin" | "admin" | "teacher";
+type Panel = "teacher" | "admin";
+const PANEL_KEY = "atlas:panel";
+
+/**
+ * Promoted teachers (Admins) have two panels in one account. The switch is
+ * the same in both, so it is always clear which one is open.
+ */
+function PanelSwitch({ panel, onChange }: { panel: Panel; onChange: (p: Panel) => void }) {
+  return (
+    <div className="panelSwitch" role="tablist" aria-label="Dashboard">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={panel === "teacher"}
+        className={panel === "teacher" ? "panelSwitchOn panelSwitchTeacher" : ""}
+        onClick={() => onChange("teacher")}
+      >
+        <Icon name="user" size={17} /> Teacher Dashboard
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={panel === "admin"}
+        className={panel === "admin" ? "panelSwitchOn panelSwitchAdmin" : ""}
+        onClick={() => onChange("admin")}
+      >
+        <Icon name="layers" size={17} /> Admin Dashboard
+      </button>
+    </div>
+  );
+}
+
 export default function TeacherPage() {
   const [loading, setLoading] = useState(true);
   const [teacher, setTeacher] = useState<string | null>(null);
-  const [admin, setAdmin] = useState(false);
+  const [role, setRole] = useState<Role | null>(null);
+  const [panel, setPanelState] = useState<Panel>("teacher");
+  // Shown when the Super Admin changes this account's role mid-session.
+  const [roleNotice, setRoleNotice] = useState<string | null>(null);
+  const lastRole = useRef<Role | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [claims, setClaims] = useState<Record<string, string>>({});
   const [name, setName] = useState("");
@@ -41,17 +78,43 @@ export default function TeacherPage() {
     setClaims(next);
   }, []);
 
+  const setPanel = (next: Panel) => {
+    setPanelState(next);
+    try {
+      sessionStorage.setItem(PANEL_KEY, next);
+    } catch {}
+    window.scrollTo(0, 0);
+  };
+
   const loadSession = useCallback(async () => {
     try {
-      const res = await fetch("/api/teacher/session");
+      const res = await fetch("/api/teacher/session", { cache: "no-store" });
       if (!res.ok) throw new Error("session");
       const data = await res.json();
-      // Role comes from the signed session cookie, checked on the server.
-      const signedInAdmin = data.admin === true;
+      // The role is decided on the server on every request.
+      const nextRole: Role | null =
+        data.role === "superadmin" || data.role === "admin" || data.role === "teacher"
+          ? data.role
+          : null;
+      const prev = lastRole.current;
+      lastRole.current = nextRole;
       setTeacher(data.teacher ?? null);
-      setAdmin(signedInAdmin);
+      setRole(nextRole);
       setRooms(data.rooms ?? []);
-      if (data.teacher && !signedInAdmin) await loadClaims();
+      if (nextRole === "admin") {
+        if (prev === "teacher") {
+          setRoleNotice("You've been given Admin access. Open the Admin Dashboard any time from the switch above.");
+        } else if (prev === null) {
+          try {
+            if (sessionStorage.getItem(PANEL_KEY) === "admin") setPanelState("admin");
+          } catch {}
+        }
+      } else if (prev === "admin" && nextRole === "teacher") {
+        // Revoked: back to the Teacher Dashboard, nothing else changes.
+        setPanelState("teacher");
+        setRoleNotice("Your Admin access was removed by the Super Admin. Your Teacher Dashboard and rooms are unchanged.");
+      }
+      if (data.permissions?.claimRooms) await loadClaims();
     } catch {
       setError(
         "Couldn't reach the server. Check that npm run dev is running, then refresh.",
@@ -65,6 +128,21 @@ export default function TeacherPage() {
     const timer = setTimeout(loadSession, 0);
     return () => clearTimeout(timer);
   }, [loadSession]);
+
+  // Role changes apply immediately on the server; pick them up here too
+  // (on return to the tab, and every 30 seconds while signed in).
+  useEffect(() => {
+    if (!teacher) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") loadSession();
+    };
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [teacher, loadSession]);
 
   const login = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,7 +179,13 @@ export default function TeacherPage() {
       return;
     }
     setTeacher(null);
-    setAdmin(false);
+    setRole(null);
+    lastRole.current = null;
+    setPanelState("teacher");
+    setRoleNotice(null);
+    try {
+      sessionStorage.removeItem(PANEL_KEY);
+    } catch {}
     setRooms([]);
     setClaims({});
     setFilter("");
@@ -179,14 +263,42 @@ export default function TeacherPage() {
     );
   }
 
-  if (admin) {
-    return <AdminDashboard adminName={teacher} onLogout={logout} />;
+  if (role === "superadmin") {
+    return <AdminDashboard adminName={teacher} onLogout={logout} role="superadmin" />;
+  }
+
+  const isAdmin = role === "admin";
+  const notice = roleNotice && (
+    <div className="roleNotice" role="status">
+      <Icon name="info" size={18} />
+      <span>{roleNotice}</span>
+      <button type="button" onClick={() => setRoleNotice(null)} aria-label="Dismiss">
+        <Icon name="x" size={16} />
+      </button>
+    </div>
+  );
+
+  if (isAdmin && panel === "admin") {
+    return (
+      <>
+        <PanelSwitch panel={panel} onChange={setPanel} />
+        {notice}
+        <AdminDashboard
+          adminName={teacher}
+          onLogout={logout}
+          role="admin"
+          onAccessLost={loadSession}
+        />
+      </>
+    );
   }
 
   const mine = rooms.filter((r) => claims[r.id] === teacher);
 
   return (
     <>
+      {isAdmin && <PanelSwitch panel={panel} onChange={setPanel} />}
+      {notice}
       <div
         style={{
           display: "flex",
@@ -200,6 +312,7 @@ export default function TeacherPage() {
           <h1 className="pageTitle">Teacher Portal</h1>
           <p className="sub">
             Signed in as <strong>{teacher}</strong>
+            {isAdmin && <span className="roleTag">Admin</span>}
             {mine.length > 0
               ? ` · currently in ${mine.map((r) => r.name).join(", ")}`
               : " · no room claimed"}

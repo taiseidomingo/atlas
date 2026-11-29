@@ -2,8 +2,10 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./Admin.module.css";
-import { IconClose, IconPlus } from "./icons";
+import { IconClose, IconPlus, IconShield } from "./icons";
 import { DEPARTMENTS } from "@/lib/departments";
+import RemoveFacultyDialog from "./RemoveFacultyDialog";
+import { RolePill } from "./RoleManagement";
 
 export interface TeacherAccountRow {
   id: string;
@@ -12,6 +14,8 @@ export interface TeacherAccountRow {
   email: string;
   department: string;
   active: boolean;
+  /** Admin privileges on top of the teacher account. */
+  isAdmin?: boolean;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
@@ -50,8 +54,11 @@ function formatDate(value: string | null): string {
 
 export default function TeacherAccounts({
   onCountChange,
+  canManage = true,
 }: {
   onCountChange?: (count: number) => void;
+  /** Super Admin: create, edit and remove accounts. Admins only view them. */
+  canManage?: boolean;
 }) {
   const [accounts, setAccounts] = useState<TeacherAccountRow[]>([]);
   const [configured, setConfigured] = useState<string[]>([]);
@@ -66,6 +73,7 @@ export default function TeacherAccounts({
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<TeacherAccountRow | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -244,26 +252,8 @@ export default function TeacherAccounts({
     }
   };
 
-  const remove = async (account: TeacherAccountRow) => {
-    if (
-      !window.confirm(
-        `Permanently delete the account for ${account.displayName}? This cannot be undone. Past room activity logs are kept. To only block sign-in, deactivate instead.`,
-      )
-    )
-      return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/admin/teachers/${account.id}`, { method: "DELETE" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "Couldn't delete this account.");
-      setNotice({ kind: "ok", text: `Deleted the account for ${account.displayName}.` });
-      await load();
-    } catch (error) {
-      setNotice({ kind: "error", text: (error as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Removal (account only, or account and its activity) happens in its own dialog.
+  const remove = (account: TeacherAccountRow) => setRemoving(account);
 
   const creating = editing === "new";
 
@@ -318,10 +308,22 @@ export default function TeacherAccounts({
               Teachers sign in at the Teacher Portal to claim the room they are in.
             </p>
           </div>
-          <button type="button" className={styles.btn} onClick={openCreate}>
-            <IconPlus size={16} /> Add teacher
-          </button>
+          {canManage && (
+            <button type="button" className={styles.btn} onClick={openCreate}>
+              <IconPlus size={16} /> Add teacher
+            </button>
+          )}
         </div>
+
+        {!canManage && (
+          <div className={`${styles.notice} ${styles.noticeInfo}`}>
+            <IconShield size={18} />
+            <span>
+              View only. Creating, editing or removing faculty accounts and changing roles is reserved
+              for the Super Admin.
+            </span>
+          </div>
+        )}
 
         <div className={styles.filters}>
           <input
@@ -363,9 +365,10 @@ export default function TeacherAccounts({
                 <th>Teacher</th>
                 <th>Department</th>
                 <th>Email</th>
+                <th>Role</th>
                 <th>Status</th>
                 <th>Last sign-in</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
+                {canManage && <th style={{ textAlign: "right" }}>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -378,6 +381,9 @@ export default function TeacherAccounts({
                   <td>{account.department || "—"}</td>
                   <td>{account.email || "—"}</td>
                   <td>
+                    <RolePill admin={!!account.isAdmin} />
+                  </td>
+                  <td>
                     <span
                       className={`${styles.pill} ${
                         account.active ? styles.pillOk : styles.pillMuted
@@ -387,6 +393,7 @@ export default function TeacherAccounts({
                     </span>
                   </td>
                   <td>{formatDate(account.lastLoginAt)}</td>
+                  {canManage && (
                   <td>
                     <div className={styles.rowActions}>
                       <button
@@ -419,10 +426,11 @@ export default function TeacherAccounts({
                         onClick={() => remove(account)}
                         disabled={busy}
                       >
-                        Delete
+                        Remove
                       </button>
                     </div>
                   </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -445,7 +453,19 @@ export default function TeacherAccounts({
         )}
       </section>
 
-      {editing && (
+      {removing && (
+        <RemoveFacultyDialog
+          account={removing}
+          onCancel={() => setRemoving(null)}
+          onDone={async (message) => {
+            setRemoving(null);
+            setNotice({ kind: "ok", text: message });
+            await load();
+          }}
+        />
+      )}
+
+      {editing && canManage && (
         <div
           className={styles.overlay}
           onMouseDown={(e) => {

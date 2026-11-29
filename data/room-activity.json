@@ -162,9 +162,9 @@
       "roomName": "Smart Room",
       "floor": "Campus grounds",
       "checkIn": "2026-11-29T16:23:44.472Z",
-      "checkOut": null,
-      "durationMinutes": null,
-      "status": "active"
+      "checkOut": "2026-11-29T17:05:17.916Z",
+      "durationMinutes": 42,
+      "status": "released"
     }
   ]
 }

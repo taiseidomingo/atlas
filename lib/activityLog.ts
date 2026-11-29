@@ -144,6 +144,39 @@ export function finishProfessorActivities(professor: string): void {
   if (changed) writeStore(store);
 }
 
+/**
+ * A faculty member's room activity: entries recorded under their login
+ * (professorId) or, for older entries, their display name.
+ */
+export interface ProfessorMatch {
+  username: string;
+  displayName: string;
+}
+
+function belongsTo(activity: RoomActivity, who: ProfessorMatch): boolean {
+  return (
+    activity.professorId === who.username ||
+    (activity.professor === who.displayName &&
+      (!activity.professorId || activity.professorId === who.username))
+  );
+}
+
+/** One faculty member's activity, newest first. Nobody else's entries. */
+export function listProfessorActivities(who: ProfessorMatch): RoomActivity[] {
+  return listActivities().filter((activity) => belongsTo(activity, who));
+}
+
+/** Permanently removes one faculty member's activity. Returns how many. */
+export function deleteProfessorActivities(who: ProfessorMatch): number {
+  const keep = store.activities.filter((activity) => !belongsTo(activity, who));
+  const removed = store.activities.length - keep.length;
+  if (removed > 0) {
+    store.activities.splice(0, store.activities.length, ...keep);
+    writeStore(store);
+  }
+  return removed;
+}
+
 export function listActivities(): RoomActivity[] {
   return [...store.activities]
     .map((activity) => {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireSuperAdmin } from "@/lib/auth";
 import { ExtractionError } from "@/lib/documentText";
 import { deleteDoc, getDoc, getDocFile, getDocText, updateDoc } from "@/lib/knowledgeBase";
 import { readUpload } from "@/lib/knowledgeUpload";
@@ -21,7 +21,7 @@ const MIME: Record<string, string> = {
 
 /** Extracted text (default) or ?download=1 for the original file. Admin only. */
 async function handleGET(request: NextRequest, context: Context) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   const { id } = await context.params;
   const doc = getDoc(id);
@@ -54,7 +54,7 @@ async function handleGET(request: NextRequest, context: Context) {
  * the document's content (text is re-extracted).
  */
 async function handlePATCH(request: NextRequest, context: Context) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   const { id } = await context.params;
   try {
@@ -83,7 +83,7 @@ async function handlePATCH(request: NextRequest, context: Context) {
 }
 
 async function handleDELETE(request: NextRequest, context: Context) {
-  const denied = requireAdmin(request);
+  const denied = requireSuperAdmin(request);
   if (denied) return denied;
   const { id } = await context.params;
   if (!deleteDoc(id)) return NextResponse.json({ error: "Document not found." }, { status: 404 });

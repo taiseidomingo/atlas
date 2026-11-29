@@ -7,6 +7,7 @@ import TeacherAccounts from "./TeacherAccounts";
 import FacultySchedules from "./FacultySchedules";
 import Departments from "./Departments";
 import KnowledgeBase from "./KnowledgeBase";
+import RoleManagement from "./RoleManagement";
 import {
   IconActivity,
   IconBook,
@@ -68,7 +69,11 @@ type Section =
   | "teachers"
   | "schedules"
   | "departments"
+  | "roles"
   | "knowledge";
+
+/** Who is using the dashboard. Admins see everything except Super Admin tools. */
+export type DashboardRole = "superadmin" | "admin";
 
 type NavGroup = "Campus" | "Faculty" | "Chatbot";
 
@@ -79,6 +84,8 @@ const SECTIONS: {
   title: string;
   description: string;
   Icon: (p: { size?: number }) => React.ReactElement;
+  /** Shown only to the Super Admin (the server enforces it too). */
+  superAdminOnly?: boolean;
 }[] = [
   {
     id: "overview",
@@ -129,12 +136,22 @@ const SECTIONS: {
     Icon: IconBuilding,
   },
   {
+    id: "roles",
+    group: "Faculty",
+    label: "Roles & access",
+    title: "Roles & access",
+    description: "Promote teachers to Admin or return them to Teacher. Only the Super Admin can change roles.",
+    Icon: IconShield,
+    superAdminOnly: true,
+  },
+  {
     id: "knowledge",
     group: "Chatbot",
     label: "Knowledge base",
     title: "FAQ & knowledge base",
     description: "Documents the chatbot answers campus questions from. Nothing outside these is used.",
     Icon: IconBook,
+    superAdminOnly: true,
   },
 ];
 
@@ -156,10 +173,18 @@ function statusPill(status: RoomActivity["status"]): string {
 export default function AdminDashboard({
   adminName,
   onLogout,
+  role = "superadmin",
+  onAccessLost,
 }: {
   adminName: string;
   onLogout: () => void;
+  role?: DashboardRole;
+  /** The server stopped accepting this account as an admin (role revoked). */
+  onAccessLost?: () => void;
 }) {
+  const superAdmin = role === "superadmin";
+  const sections = SECTIONS.filter((s) => superAdmin || !s.superAdminOnly);
+  const groups = NAV_GROUPS.filter((g) => sections.some((s) => s.group === g));
   const [section, setSection] = useState<Section>("overview");
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
@@ -176,11 +201,12 @@ export default function AdminDashboard({
   // Keep the open section in the URL hash so refresh / back keeps it.
   useEffect(() => {
     const fromHash = window.location.hash.slice(1) as Section;
-    if (SECTIONS.some((s) => s.id === fromHash)) {
+    // Restricted sections are simply not offered (and their APIs refuse).
+    if (SECTIONS.some((s) => s.id === fromHash && (superAdmin || !s.superAdminOnly))) {
       const timer = setTimeout(() => setSection(fromHash), 0);
       return () => clearTimeout(timer);
     }
-  }, []);
+  }, [superAdmin]);
 
   const open = (next: Section) => {
     setSection(next);
@@ -199,10 +225,14 @@ export default function AdminDashboard({
     if (room) params.set("room", room);
     if (date) params.set("date", date);
     const res = await fetch(`/api/admin/dashboard?${params.toString()}`);
+    if (res.status === 401 || res.status === 403) {
+      onAccessLost?.();
+      return;
+    }
     if (!res.ok) throw new Error("dashboard");
     setData(await res.json());
     setError("");
-  }, [period, fromDate, toDate, search, status, floor, room, date]);
+  }, [period, fromDate, toDate, search, status, floor, room, date, onAccessLost]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -250,7 +280,7 @@ export default function AdminDashboard({
     URL.revokeObjectURL(url);
   };
 
-  const current = SECTIONS.find((s) => s.id === section)!;
+  const current = sections.find((s) => s.id === section) ?? sections[0];
 
   const periodControls = (
     <div className={styles.toolbar}>
@@ -295,15 +325,15 @@ export default function AdminDashboard({
           </span>
           <span className={styles.brandText}>
             <strong>ATLAS Admin</strong>
-            <span>Control center</span>
+            <span>{superAdmin ? "Super Admin" : "Admin access"}</span>
           </span>
         </div>
         <nav className={styles.navGroups} aria-label="Admin sections">
-          {NAV_GROUPS.map((group) => (
+          {groups.map((group) => (
             <div key={group}>
               <p className={styles.navGroupLabel}>{group}</p>
               <div className={styles.nav}>
-                {SECTIONS.filter((s) => s.group === group).map(({ id, label, Icon }) => (
+                {sections.filter((s) => s.group === group).map(({ id, label, Icon }) => (
                   <button
                     key={id}
                     type="button"
@@ -510,10 +540,13 @@ export default function AdminDashboard({
           </>
         )}
 
-        {section === "teachers" && <TeacherAccounts onCountChange={setTeacherCount} />}
+        {section === "teachers" && (
+          <TeacherAccounts onCountChange={setTeacherCount} canManage={superAdmin} />
+        )}
+        {section === "roles" && superAdmin && <RoleManagement />}
         {section === "schedules" && <FacultySchedules />}
         {section === "departments" && <Departments />}
-        {section === "knowledge" && <KnowledgeBase />}
+        {section === "knowledge" && superAdmin && <KnowledgeBase />}
       </div>
     </div>
   );
