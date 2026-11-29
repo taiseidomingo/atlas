@@ -13,7 +13,8 @@ export interface NavState {
   start: string | null;
   dest: string | null;
   /** Place to fly to and highlight (changes nonce on every request). */
-  focus: { id: string; nonce: number; mode?: "place" | "context" } | null;
+  /** mode "mine": the signed-in teacher's claimed room ("Your room"). */
+  focus: { id: string; nonce: number; mode?: "place" | "context" | "mine" } | null;
   /** Bumped whenever the map should frame the whole route. */
   routeNonce: number;
   /** "Tap your current location on the map" mode. */
@@ -86,8 +87,8 @@ export const nav = {
     set({ start: state.dest, dest: state.start, routeNonce: state.routeNonce + 1 });
   },
   /** Fly to a place and highlight it. */
-  showPlace(id: string) {
-    set({ focus: { id, nonce: ++nonce }, picking: false, candidate: null });
+  showPlace(id: string, mode?: "place" | "mine") {
+    set({ focus: { id, nonce: ++nonce, mode }, picking: false, candidate: null });
   },
   /** Show a route and frame it. */
   showRoute(start: string, dest: string) {

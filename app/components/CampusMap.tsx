@@ -13,7 +13,8 @@ import ZoomPan, {
   useMapScale,
   type Insets,
   type MapFrame,
-  type MapMenuItem,
+  type MapWidth,
+  type MapToggle,
   type ZoomTarget,
 } from "./ZoomPan";
 import campusMap01 from "../assets/ATLAS-map-01.png";
@@ -302,6 +303,41 @@ const CAMPUS_CONTENT: Rect = { x: 1120, y: 24, w: 5780, h: 4468 };
 /** Rounded-corner radius of campus tiles, in campus units. */
 const CAMPUS_TILE_R = 34;
 
+/**
+ * Old Building footprint: one eight-sided outline (main block plus the
+ * south wing between the two CL buildings). It stays 28 units clear of
+ * CL 5-8 and CL 1-4 so they read as the separate buildings they are.
+ */
+const OLD_BUILDING_GAP = 28;
+const OLD_BUILDING_OUTLINE: Pt[] = [
+  { x: 2380, y: 2508 },
+  { x: 5792, y: 2508 },
+  { x: 5792, y: 3244 - OLD_BUILDING_GAP },
+  { x: 5300 - OLD_BUILDING_GAP, y: 3244 - OLD_BUILDING_GAP },
+  { x: 5300 - OLD_BUILDING_GAP, y: 3732 },
+  { x: 2868 + OLD_BUILDING_GAP, y: 3732 },
+  { x: 2868 + OLD_BUILDING_GAP, y: 3244 - OLD_BUILDING_GAP },
+  { x: 2380, y: 3244 - OLD_BUILDING_GAP },
+];
+
+/** Closed SVG path through a polygon's corners, each corner rounded. */
+function roundedPath(pts: Pt[], r: number): string {
+  const n = pts.length;
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
+    const at = pts[i];
+    const next = pts[(i + 1) % n];
+    const l1 = Math.hypot(at.x - prev.x, at.y - prev.y);
+    const l2 = Math.hypot(next.x - at.x, next.y - at.y);
+    const rr = Math.min(r, l1 / 2, l2 / 2);
+    const a = { x: at.x + ((prev.x - at.x) * rr) / l1, y: at.y + ((prev.y - at.y) * rr) / l1 };
+    const b = { x: at.x + ((next.x - at.x) * rr) / l2, y: at.y + ((next.y - at.y) * rr) / l2 };
+    d += `${i === 0 ? "M" : "L"}${a.x} ${a.y} Q${at.x} ${at.y} ${b.x} ${b.y} `;
+  }
+  return `${d}Z`;
+}
+
 /** Outdoor walkway segments (from the routing graph), in campus units. */
 let campusWalkCache: [Pt, Pt][] | null = null;
 function campusWalkways(): [Pt, Pt][] {
@@ -510,13 +546,16 @@ function Tag({
   tone,
   viewBoxWidth,
   onClick,
+  lift = 0,
 }: {
   x: number;
   y: number;
   label: string;
-  tone: "up" | "down" | "exit" | "enter";
+  tone: "up" | "down" | "exit" | "enter" | "mine";
   viewBoxWidth: number;
   onClick?: () => void;
+  /** Screen pixels to raise the tag (e.g. to sit above a pin). */
+  lift?: number;
 }) {
   const { baseWidth } = useMapScale();
   // 1 unit inside the marker = 1 CSS pixel at zoom 1.
@@ -526,6 +565,7 @@ function Tag({
     <g
       transform={`translate(${x} ${y})`}
       className={`${styles.tag} ${styles[`tag_${tone}`]} ${onClick ? styles.tagLink : ""}`}
+      pointerEvents={onClick ? undefined : "none"}
       onClick={(e) => {
         if (!onClick) return;
         e.stopPropagation();
@@ -542,11 +582,13 @@ function Tag({
       }}
     >
       <g style={{ transform: `scale(calc(${k.toFixed(4)} / var(--zoom, 1)))` }}>
-        <rect x={-w / 2} y={-38} width={w} height={26} rx={13} />
-        <path d="M-6 -12 L0 -4 L6 -12 Z" />
-        <text y={-21} textAnchor="middle" dominantBaseline="central">
-          {label}
-        </text>
+        <g transform={lift ? `translate(0 ${-lift})` : undefined}>
+          <rect x={-w / 2} y={-38} width={w} height={26} rx={13} />
+          <path d="M-6 -12 L0 -4 L6 -12 Z" />
+          <text y={-21} textAnchor="middle" dominantBaseline="central">
+            {label}
+          </text>
+        </g>
       </g>
     </g>
   );
@@ -556,12 +598,15 @@ function Tag({
  * "Has floor plans" badge in the top-right corner of a campus building,
  * the same size on screen at every zoom level.
  */
-function EnterBadge({ x, y }: { x: number; y: number }) {
+function EnterBadge({ x, y, tile }: { x: number; y: number; tile: number }) {
   const { baseWidth } = useMapScale();
   const k = 1 / Math.max(0.0001, baseWidth / CAMPUS_VIEWBOX.w);
+  // Never wider than ~a quarter of the tile, so it can't cover the label
+  // when the whole map is shown small.
+  const cap = (tile * 0.26) / 30;
   return (
     <g transform={`translate(${x} ${y})`} pointerEvents="none" className={styles.enterBadge}>
-      <g style={{ transform: `scale(calc(${k.toFixed(4)} / var(--zoom, 1)))` }}>
+      <g style={{ transform: `scale(min(calc(${k.toFixed(4)} / var(--zoom, 1)), ${cap.toFixed(4)}))` }}>
         <circle cx={-15} cy={15} r={10.5} />
         <path d="M-15 9.5 -20.5 12.3 -15 15.1 -9.5 12.3Z M-20.5 15.6 -15 18.4 -9.5 15.6" />
       </g>
@@ -867,13 +912,13 @@ interface CampusMapProps {
   /** Admin tool to open on load (from the admin dashboard). Ignored for non-admins. */
   initialAdminTool?: AdminMapTool | null;
   /** Fly to this place and highlight it (new nonce = new request). */
-  focusPlace?: { id: string; nonce: number; mode?: "place" | "context" } | null;
+  focusPlace?: { id: string; nonce: number; mode?: "place" | "context" | "mine" } | null;
   /** Screen edges covered by the page's own overlays (tabs, bottom bars). */
   insets?: Partial<Insets>;
   /** The page has its own building switcher (with a way back to campus). */
   hideBackButton?: boolean;
-  /** Page-level actions for the map's "more" menu (e.g. full screen). */
-  extraMenuItems?: MapMenuItem[];
+  /** Full-screen toggle for the map controls (the page owns the layout). */
+  fullScreen?: MapToggle;
   /** Bumped to frame the whole route. */
   routeNonce?: number;
   /** "Tap your current location" mode: taps report places via onPick. */
@@ -906,11 +951,14 @@ export default function CampusMap({
   onPick,
   insets: pageInsets,
   hideBackButton = false,
-  extraMenuItems = [],
+  fullScreen,
   emphasis = null,
 }: CampusMapProps = {}) {
   const [zoomTarget, setZoomTarget] = useState<ZoomTarget | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  // A teacher's claimed room, opened from the Teacher Portal ("Your room").
+  const [mineId, setMineId] = useState<string | null>(null);
+  const [locateNote, setLocateNote] = useState<string | null>(null);
   const targetNonce = useRef(0);
   // Map area size, to choose portrait (rotated) or landscape floor plans.
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1361,6 +1409,7 @@ export default function CampusMap({
     // the timer, and the effect then schedules it again.
     const timer = setTimeout(() => {
       appliedPlace.current = focusPlace.nonce;
+      setMineId(focusPlace.mode === "mine" ? focusPlace.id : null);
       if (v && v.building) {
         // Inside a building: switch to its floor and zoom to the room.
         const d = displayOf(v.building, v.floor);
@@ -1408,10 +1457,87 @@ export default function CampusMap({
 
   useEffect(() => {
     if (!focusPlace) {
-      const timer = setTimeout(() => setHighlightId(null), 0);
+      const timer = setTimeout(() => {
+        setHighlightId(null);
+        setMineId(null);
+      }, 0);
       return () => clearTimeout(timer);
     }
   }, [focusPlace]);
+
+  // ---- locate button: bring the pinned places into view ----------------------
+  useEffect(() => {
+    if (!locateNote) return;
+    const timer = setTimeout(() => setLocateNote(null), 2800);
+    return () => clearTimeout(timer);
+  }, [locateNote]);
+
+  const locatePins = useCallback(() => {
+    const ids = [...new Set([mineId, highlightId, selectedId, destId, startId])].filter(
+      (id): id is string => !!id && nodeById.has(id),
+    );
+    const indoorOf = (id: string) => {
+      const b = buildingOfNode(id);
+      return b && !isCampusAnchored(id) ? { b, f: nodeById.get(id)!.floor ?? 1 } : null;
+    };
+    const frameFor = (pts: Pt[], size: { w: number; h: number }, width: MapWidth): MapFrame =>
+      pts.length === 1
+        ? { kind: "point", fx: pts[0].x / size.w, fy: pts[0].y / size.h, width }
+        : { kind: "box", box: boxAround(pts, size), maxWidth: width };
+
+    // Inside a building: pins on this floor, else another floor of it.
+    if (phase === "building") {
+      const here = ids.filter((id) => indoorOf(id)?.b === buildingId);
+      if (here.length > 0) {
+        const f = here.some((id) => indoorOf(id)!.f === floor) ? floor : indoorOf(here[0])!.f;
+        const d = displayOf(buildingId, f);
+        const pts = here
+          .filter((id) => indoorOf(id)!.f === f)
+          .map((id) => {
+            const n = nodeById.get(id)!;
+            return toDisplay(d, nodePoint(buildingId, f, n.x, n.y));
+          });
+        if (f !== floor) setFloor(f);
+        setZoomTarget({
+          key: floorKey(buildingId, f),
+          nonce: ++targetNonce.current,
+          frame: frameFor(pts, { w: d.w, h: d.h }, indoorWidth(buildingId, f, INDOOR_PX_PER_UNIT.place)),
+        });
+        return;
+      }
+    }
+
+    // Campus: every pin (rooms show at their building) plus the route.
+    const pts: Pt[] = ids.map(pinPosCampus).filter((p): p is Pt => !!p);
+    if (route && campusRoute.length > 1) pts.push(...campusRoute);
+    if (pts.length === 0 && userPos) pts.push(userPos);
+    if (pts.length === 0) {
+      setLocateNote("Nothing pinned yet. Search or tap a place to pin it.");
+      return;
+    }
+    if (phase !== "campus") goToView(null, null);
+    setZoomTarget({
+      key: "campus",
+      nonce: ++targetNonce.current,
+      frame: frameFor(pts, CAMPUS_VIEWBOX, MAP_WIDTH.campusPlace),
+    });
+  }, [
+    mineId,
+    highlightId,
+    selectedId,
+    destId,
+    startId,
+    phase,
+    buildingId,
+    floor,
+    displayOf,
+    floorKey,
+    indoorWidth,
+    route,
+    campusRoute,
+    userPos,
+    goToView,
+  ]);
 
   // A new route: frame it - the campus part, or the start floor for routes
   // that stay inside one building. Short routes are shown close up, long
@@ -2165,27 +2291,18 @@ export default function CampusMap({
                 (pageInsets?.left ?? 0) +
                 (phase === "building" && building.floors.length > 1 ? (narrow ? 58 : 72) : 0),
             }}
-            menuItems={[
-              ...(phase === "building"
-                ? [
-                    {
-                      label: "Rotate floor plan to fit",
-                      active: indoorD.rotated,
-                      onSelect: () => setRotatePref(indoorD.rotated ? "off" : "on"),
-                    },
-                  ]
-                : []),
-              ...(phase === "building" || phase === "campus"
-                ? [
-                    {
-                      label: "Map legend",
-                      active: legendOpen,
-                      onSelect: () => setLegendOpen((o) => !o),
-                    },
-                  ]
-                : []),
-              ...extraMenuItems,
-            ]}
+            onLocate={locatePins}
+            fitFrame={
+              phase === "campus"
+                ? { kind: "box", box: CAMPUS_BOX, maxWidth: { px: 100000, perScreen: 0 } }
+                : { kind: "box", box: { x0: 0, y0: 0, x1: 1, y1: 1 }, maxWidth: { px: 100000, perScreen: 0 } }
+            }
+            fullScreen={fullScreen}
+            legend={
+              phase === "campus" || phase === "building"
+                ? { active: legendOpen, toggle: () => setLegendOpen((o) => !o) }
+                : undefined
+            }
           >
             <div
               className={`${styles.campusLayer} ${
@@ -2334,9 +2451,13 @@ export default function CampusMap({
                     !!emphasis &&
                     !(representedBuildingId && emphasis.buildings.has(representedBuildingId)) &&
                     !(s.nodeId && emphasis.nodes.has(s.nodeId));
+                  const holdsMine =
+                    !!mineId && !!representedBuildingId && buildingOfNode(mineId) === representedBuildingId;
                   const cls = [
                     styles.campusTile,
                     styles[`ct_${tone}`],
+                    representedBuildingId === "cl-n" || representedBuildingId === "cl-s" ? styles.ct_annex : "",
+                    holdsMine ? styles.tileMine : "",
                     faded ? styles.faded : "",
                     isSel ? styles.roomSelected : "",
                     kind === "start" ? styles.roomStart : "",
@@ -2373,7 +2494,7 @@ export default function CampusMap({
                         rx={Math.min(CAMPUS_TILE_R, s.w / 3, s.h / 3)}
                         className={cls}
                       />
-                      {enterable && <EnterBadge x={s.x + s.w} y={s.y} />}
+                      {enterable && <EnterBadge x={s.x + s.w} y={s.y} tile={Math.min(s.w, s.h)} />}
                       <defs>
                         <clipPath
                           id={shapeClipId}
@@ -2445,15 +2566,11 @@ export default function CampusMap({
                       CAMPUS_LABEL_MAX * 1.4,
                       CAMPUS_LABEL_SCALE,
                     );
-                    // The Old Building is T-shaped: the lower wing is drawn
-                    // first and tucked under the main block (no notches).
-                    const hitRects =
+                    const outline =
                       b.id === "old"
-                        ? [
-                            { x: 2868, y: 3180, w: 2432, h: 552 },
-                            { x: 2380, y: 2508, w: 3412, h: 736 },
-                          ]
-                        : [b.rect];
+                        ? roundedPath(OLD_BUILDING_OUTLINE, CAMPUS_TILE_R * 1.4)
+                        : null;
+                    const holdsMine = !!mineId && buildingOfNode(mineId) === b.id;
                     const buildingSelected =
                       roomEditingMode && selectedManagedId === buildingNameKey(b.id);
                     const buildingKind =
@@ -2504,25 +2621,32 @@ export default function CampusMap({
                           }
                         }}
                       >
-                        {hitRects.map((rect, index) => (
-                          <rect
-                            key={`${b.id}-hitbox-${index}`}
-                            x={rect.x}
-                            y={rect.y}
-                            width={rect.w}
-                            height={rect.h}
-                            rx={CAMPUS_TILE_R * 1.4}
-                            className={[
-                              styles.campusTile,
-                              styles.ct_building,
-                              emphasis && !emphasis.buildings.has(b.id) ? styles.faded : "",
-                              buildingSelected ? styles.roomSelected : "",
-                              buildingKind === "start" ? styles.roomStart : "",
-                              buildingKind === "dest" ? styles.roomDest : "",
-                            ].join(" ")}
-                          />
-                        ))}
-                        <EnterBadge x={hitRects[hitRects.length - 1].x + hitRects[hitRects.length - 1].w} y={b.rect.y} />
+                        {(() => {
+                          const tileCls = [
+                            styles.campusTile,
+                            styles.ct_building,
+                            holdsMine ? styles.tileMine : "",
+                            emphasis && !emphasis.buildings.has(b.id) ? styles.faded : "",
+                            buildingSelected ? styles.roomSelected : "",
+                            buildingKind === "start" ? styles.roomStart : "",
+                            buildingKind === "dest" ? styles.roomDest : "",
+                          ].join(" ");
+                          // One continuous footprint (the Old Building's
+                          // eight sides), never split into separate blocks.
+                          return outline ? (
+                            <path d={outline} className={tileCls} />
+                          ) : (
+                            <rect
+                              x={b.rect.x}
+                              y={b.rect.y}
+                              width={b.rect.w}
+                              height={b.rect.h}
+                              rx={CAMPUS_TILE_R * 1.4}
+                              className={tileCls}
+                            />
+                          );
+                        })()}
+                        <EnterBadge x={b.rect.x + b.rect.w} y={b.rect.y} tile={b.id === "old" ? 700 : Math.min(b.rect.w, b.rect.h)} />
                         <defs>
                           <clipPath
                             id={buildingClipId}
@@ -2602,16 +2726,23 @@ export default function CampusMap({
                   highlightId !== destId &&
                   (() => {
                     const p = pinPosCampus(highlightId);
+                    const mine = mineId === highlightId;
                     return p ? (
-                      <Pin
-                        x={p.x}
-                        y={p.y}
-                        color="#4f46e5"
-                        label="★"
-                        viewBoxWidth={CAMPUS_VIEWBOX.w}
-                        ring
-                        pulse
-                      />
+                      <>
+                        <Pin
+                          x={p.x}
+                          y={p.y}
+                          color={mine ? "#0d9488" : "#4f46e5"}
+                          label="★"
+                          viewBoxWidth={CAMPUS_VIEWBOX.w}
+                          ring
+                          pulse
+                          title={mine ? "Your claimed room" : undefined}
+                        />
+                        {mine && (
+                          <Tag x={p.x} y={p.y} label="Your room" tone="mine" viewBoxWidth={CAMPUS_VIEWBOX.w} lift={36} />
+                        )}
+                      </>
                     ) : null;
                   })()}
                 {destId &&
@@ -3014,7 +3145,7 @@ export default function CampusMap({
                   {[
                     {
                       id: highlightId !== startId && highlightId !== destId ? highlightId : null,
-                      color: "#4f46e5",
+                      color: highlightId && highlightId === mineId ? "#0d9488" : "#4f46e5",
                       label: "★",
                       pulse: true,
                       ring: true,
@@ -3039,6 +3170,15 @@ export default function CampusMap({
                       />
                     );
                   })}
+                  {mineId &&
+                    (() => {
+                      const n = nodeById.get(mineId);
+                      if (!n || buildingOfNode(mineId) !== buildingId || n.floor !== floor) return null;
+                      const q = toDisplay(indoorD, nodePoint(buildingId, floor, n.x, n.y));
+                      return (
+                        <Tag x={q.x} y={q.y} label="Your room" tone="mine" viewBoxWidth={indoorD.w} lift={36} />
+                      );
+                    })()}
                 </svg>
 
                 {plan.note && <div className={styles.note}>{plan.note}</div>}
@@ -3148,10 +3288,30 @@ export default function CampusMap({
                         Occupied (room claim)
                       </li>
                     )}
+                    {mineId && (
+                      <li>
+                        <span className={styles.legendMine} aria-hidden="true" />
+                        Your room
+                      </li>
+                    )}
                   </ul>
+                  <button
+                    type="button"
+                    className={styles.legendOption}
+                    aria-pressed={indoorD.rotated}
+                    onClick={() => setRotatePref(indoorD.rotated ? "off" : "on")}
+                  >
+                    Turn floor plan to fit
+                    <span aria-hidden="true">{indoorD.rotated ? "On" : "Off"}</span>
+                  </button>
                 </div>
               )}
             </>
+          )}
+          {locateNote && (
+            <div className={styles.locateNote} role="status">
+              {locateNote}
+            </div>
           )}
           {phase === "campus" && legendOpen && (
             <div className={styles.legend} role="dialog" aria-label="Map legend">
@@ -3171,6 +3331,12 @@ export default function CampusMap({
                   <span className={styles.swatchBadge} aria-hidden="true" />
                   Has floor plans
                 </li>
+                {mineId && (
+                  <li>
+                    <span className={styles.legendMine} aria-hidden="true" />
+                    Your room
+                  </li>
+                )}
               </ul>
             </div>
           )}

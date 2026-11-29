@@ -150,6 +150,18 @@
       "roomName": "Function Hall",
       "floor": "Old Building, Floor 2.2",
       "checkIn": "2026-11-29T16:01:58.137Z",
+      "checkOut": "2026-11-29T16:23:44.467Z",
+      "durationMinutes": 22,
+      "status": "released"
+    },
+    {
+      "id": "1795969424472-jy970w",
+      "professor": "Prof. Taisei Domingo",
+      "professorId": "taisei",
+      "nodeId": "Smart Room",
+      "roomName": "Smart Room",
+      "floor": "Campus grounds",
+      "checkIn": "2026-11-29T16:23:44.472Z",
       "checkOut": null,
       "durationMinutes": null,
       "status": "active"

@@ -85,12 +85,10 @@ export interface Insets {
 
 const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** A secondary map action, listed in the controls' "more" menu. */
-export interface MapMenuItem {
-  label: string;
-  onSelect: () => void;
-  /** Shown as a check mark (toggles such as rotation or the legend). */
-  active?: boolean;
+/** An on/off map control (full screen, legend). */
+export interface MapToggle {
+  active: boolean;
+  toggle: () => void;
 }
 
 /** Base (unscaled) pixel width of the map content; used to size markers. */
@@ -109,7 +107,10 @@ export default function ZoomPan({
   home: homeFrame,
   insets = NO_INSETS,
   aspect = 16 / 9,
-  menuItems = [],
+  onLocate,
+  fitFrame = { kind: "fit" },
+  fullScreen,
+  legend,
   children,
 }: {
   /** Current map; null while switching maps (the view is held). */
@@ -119,8 +120,12 @@ export default function ZoomPan({
   insets?: Insets;
   /** Width / height of the content (changes with the map shown). */
   aspect?: number;
-  /** Secondary actions for the "more" menu (whole map is always there). */
-  menuItems?: MapMenuItem[];
+  /** Locate button: frame the pinned places (defaults to the home view). */
+  onLocate?: () => void;
+  /** "Show whole map": the frame that shows all of the current map. */
+  fitFrame?: MapFrame;
+  fullScreen?: MapToggle;
+  legend?: MapToggle;
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -128,24 +133,6 @@ export default function ZoomPan({
   const [view, setView] = useState<View>({ s: 1, x: 0, y: 0 });
   const [animate, setAnimate] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const controlsRef = useRef<HTMLDivElement>(null);
-  // Close the "more" menu on any tap outside it, or Escape.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (!controlsRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
   const viewRef = useRef(view);
   const sizeRef = useRef(size);
   const pointers = useRef(new Map<number, Pt>());
@@ -432,6 +419,22 @@ export default function ZoomPan({
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={up}
+        tabIndex={0}
+        role="application"
+        aria-roledescription="map"
+        aria-label="Map. Pinch or scroll to zoom, drag to move. Keyboard: plus and minus to zoom, arrow keys to move."
+        onKeyDown={(e) => {
+          const step = 80;
+          const v = viewRef.current;
+          if (e.key === "+" || e.key === "=") zoomAt(1.4);
+          else if (e.key === "-" || e.key === "_") zoomAt(1 / 1.4);
+          else if (e.key === "ArrowLeft") commit({ ...v, x: v.x + step }, true);
+          else if (e.key === "ArrowRight") commit({ ...v, x: v.x - step }, true);
+          else if (e.key === "ArrowUp") commit({ ...v, y: v.y + step }, true);
+          else if (e.key === "ArrowDown") commit({ ...v, y: v.y - step }, true);
+          else return;
+          e.preventDefault();
+        }}
         onDoubleClick={(e) => {
           if ((e.target as Element).closest?.("[role=button]")) return;
           zoomAt(1.8, local(e));
@@ -458,89 +461,64 @@ export default function ZoomPan({
           {children}
         </div>
       </div>
-      <div className={styles.zoomControls} role="group" aria-label="Map controls" ref={controlsRef}>
+      <div className={styles.zoomControls} role="toolbar" aria-label="Map controls" aria-orientation="vertical">
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="Zoom in"
-          title="Zoom in"
-          onClick={() => zoomAt(1.6)}
+          aria-label="Find my pinned places"
+          data-tip="Find pinned places"
+          onClick={() => (onLocate ? onLocate() : commit(home(), true))}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
+            <path d="M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 13.4a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8Z" />
           </svg>
         </button>
         <button
           type="button"
           className={styles.zoomBtn}
-          aria-label="Zoom out"
-          title="Zoom out"
-          onClick={() => zoomAt(1 / 1.6)}
+          aria-label="Show whole map"
+          data-tip="Show whole map"
+          onClick={() => commit(frameView(fitFrame), true)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h14" />
+            <path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5l-6-2Z M9 4.5v13 M15 6.5v13" />
           </svg>
         </button>
-        <button
-          type="button"
-          className={styles.zoomBtn}
-          aria-label="Recentre on your route or destination"
-          title="Recentre"
-          onClick={() => commit(home(), true)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z M12 2v4 M12 18v4 M2 12h4 M18 12h4" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className={styles.zoomBtn}
-          aria-label="More map options"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          title="More"
-          onClick={() => setMenuOpen((o) => !o)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h.01 M12 12h.01 M19 12h.01" strokeWidth={3.2} />
-          </svg>
-        </button>
-        {menuOpen && (
-          <>
-            <div className={styles.mapMenu} role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.mapMenuItem}
-                onClick={() => {
-                  setMenuOpen(false);
-                  commit(frameView({ kind: "fit" }), true);
-                }}
-              >
-                <span>Show whole map</span>
-              </button>
-              {menuItems.map((item: MapMenuItem) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  role={item.active === undefined ? "menuitem" : "menuitemcheckbox"}
-                  aria-checked={item.active}
-                  className={styles.mapMenuItem}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    item.onSelect();
-                  }}
-                >
-                  <span>{item.label}</span>
-                  {item.active && (
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 12.5 10 17.5 19.5 7" />
-                    </svg>
-                  )}
-                </button>
-              ))}
-            </div>
-          </>
+        {(fullScreen || legend) && <span className={styles.zoomSep} aria-hidden="true" />}
+        {fullScreen && (
+          <button
+            type="button"
+            className={styles.zoomBtn}
+            aria-label={fullScreen.active ? "Exit full screen" : "Full screen"}
+            aria-pressed={fullScreen.active}
+            data-tip={fullScreen.active ? "Exit full screen" : "Full screen"}
+            onClick={fullScreen.toggle}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d={
+                  fullScreen.active
+                    ? "M9 4v5H4 M15 4v5h5 M15 20v-5h5 M9 20v-5H4"
+                    : "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"
+                }
+              />
+            </svg>
+          </button>
+        )}
+        {legend && (
+          <button
+            type="button"
+            className={styles.zoomBtn}
+            aria-label={legend.active ? "Hide map legend" : "Map legend"}
+            aria-pressed={legend.active}
+            aria-haspopup="dialog"
+            data-tip="Map legend"
+            onClick={legend.toggle}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 6.5h10 M10 12h10 M10 17.5h10 M4.5 5h2.5v3H4.5z M4.5 10.5h2.5v3H4.5z M4.5 16h2.5v3H4.5z" />
+            </svg>
+          </button>
         )}
       </div>
     </MapScaleContext.Provider>

@@ -1,7 +1,14 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import AdminDashboard from "../components/admin/AdminDashboard";
+import Icon from "../components/Icon";
+
+/** The main map, centred on a claimed room and marked "Your room". */
+function roomMapHref(roomId: string) {
+  return `/navigation?place=${encodeURIComponent(roomId)}&mine=1`;
+}
 
 interface Room {
   id: string;
@@ -19,6 +26,8 @@ export default function TeacherPage() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
+  // Room claimed in this visit: the banner greets it.
+  const [justClaimed, setJustClaimed] = useState<string | null>(null);
 
   const loadClaims = useCallback(async () => {
     const res = await fetch("/api/rooms/claim");
@@ -115,6 +124,7 @@ export default function TeacherPage() {
       setError(data.error ?? "Something went wrong.");
       if (res.status === 401) setTeacher(null);
     }
+    setJustClaimed(res.ok && !mine ? room.id : null);
     await loadClaims();
   };
 
@@ -200,6 +210,24 @@ export default function TeacherPage() {
         </button>
       </div>
 
+      {mine.length > 0 && (
+        <div className="claimBanner" role="status">
+          <span className="claimBannerIcon" aria-hidden="true">
+            <Icon name="pin" size={20} />
+          </span>
+          <div className="claimBannerText">
+            <strong>
+              {justClaimed && mine.some((r) => r.id === justClaimed) ? "Room claimed · " : "Your room · "}
+              {mine.map((r) => r.name.replace(/ \(.*\)$/, "")).join(", ")}
+            </strong>
+            <span>{mine[0].place}</span>
+          </div>
+          <Link href={roomMapHref(mine[0].id)} className="btn claimBannerGo">
+            <Icon name="map" size={17} /> View on map
+          </Link>
+        </div>
+      )}
+
       <input
         className="input"
         placeholder="Search rooms"
@@ -249,13 +277,26 @@ export default function TeacherPage() {
                         : "Available"}
                     </div>
                   </div>
-                  <button
-                    className={isMine ? "btnGhost" : "btn"}
-                    disabled={!!holder && !isMine}
-                    onClick={() => toggle(r)}
-                  >
-                    {isMine ? "Leave" : mine.length > 0 ? "Move here" : "Claim"}
-                  </button>
+                  <div style={{ display: "flex", gap: 6, flex: "none" }}>
+                    {isMine && (
+                      <Link
+                        href={roomMapHref(r.id)}
+                        className="btnGhost"
+                        aria-label={`View ${r.name} on the map`}
+                        title="View on map"
+                        style={{ padding: "0 12px" }}
+                      >
+                        <Icon name="map" size={17} />
+                      </Link>
+                    )}
+                    <button
+                      className={isMine ? "btnGhost" : "btn"}
+                      disabled={!!holder && !isMine}
+                      onClick={() => toggle(r)}
+                    >
+                      {isMine ? "Leave" : mine.length > 0 ? "Move here" : "Claim"}
+                    </button>
+                  </div>
                 </div>
               );
             })}

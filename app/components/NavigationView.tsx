@@ -138,6 +138,7 @@ function PlaceCard({
   defaultOpen,
   isStart,
   isDest,
+  mine = false,
   onClose,
   onDirections,
   onStart,
@@ -148,6 +149,8 @@ function PlaceCard({
   defaultOpen: boolean;
   isStart: boolean;
   isDest: boolean;
+  /** The signed-in teacher's claimed room. */
+  mine?: boolean;
   onClose: () => void;
   onDirections: () => void;
   onStart: () => void;
@@ -183,6 +186,11 @@ function PlaceCard({
         </span>
         <button type="button" className={styles.placeInfo} onClick={() => setOpen((o) => !o)}>
           <strong>{info.name}</strong>
+          {mine && (
+            <em className={styles.mineChip}>
+              <Icon name="check" size={13} strokeWidth={2.6} /> Your claimed room
+            </em>
+          )}
           <span>
             {building}
             {floorName ? ` · ${floorName}` : ""}
@@ -303,7 +311,38 @@ export default function NavigationView() {
   const [panelOpen, setPanelOpen] = useState(true);
   // Phones/tablets start with the sheet collapsed so the map gets the screen.
   const [sheet, setSheet] = useState<Sheet>("min");
-  const [fullMap, setFullMap] = useState(false);
+  const [fullMap, setFullMapState] = useState(false);
+  // Full screen hides the panels and, where the browser allows it, the
+  // browser's own bars too (not in the native app, which is already full screen).
+  const fsRequested = useRef(false);
+  const setFullMap = useCallback((on: boolean) => {
+    setFullMapState(on);
+    const root = document.documentElement;
+    try {
+      if (on && !document.fullscreenElement && root.requestFullscreen && root.dataset.app !== "native") {
+        fsRequested.current = true;
+        root.requestFullscreen({ navigationUI: "hide" }).catch(() => {
+          fsRequested.current = false;
+        });
+      } else if (!on && document.fullscreenElement && fsRequested.current) {
+        fsRequested.current = false;
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      fsRequested.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    // Leaving browser full screen (Esc, system gesture) also leaves map full screen.
+    const onChange = () => {
+      if (!document.fullscreenElement && fsRequested.current) {
+        fsRequested.current = false;
+        setFullMapState(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
   const sheetLayout = useSheetLayout();
   const manualStart = useRef(false);
 
@@ -321,6 +360,12 @@ export default function NavigationView() {
       if (to && known.has(to)) {
         nav.setDest(to);
         if (!(from && known.has(from))) nav.showPlace(to);
+      }
+      // From the Teacher Portal: /navigation?place=<room>&mine=1
+      const place = params.get("place");
+      if (place && routingNodeById.has(place)) {
+        nav.showPlace(place, params.get("mine") ? "mine" : "place");
+        setSelected(place);
       }
       const v = params.get("view");
       if (v === "new" || v === "old") {
@@ -456,7 +501,7 @@ export default function NavigationView() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [picking]);
+  }, [picking, setFullMap]);
 
   const setStartManual = (id: string | null) => {
     manualStart.current = id !== null;
@@ -624,7 +669,7 @@ export default function NavigationView() {
           label: "Full-screen map",
           hint: "Hide panels and browse freely",
           active: fullMap,
-          onSelect: () => setFullMap((f) => !f),
+          onSelect: () => setFullMap(!fullMap),
         },
       ],
     },
@@ -756,12 +801,7 @@ export default function NavigationView() {
             onPick={nav.pick}
             hideBackButton
             emphasis={emphasis}
-            extraMenuItems={[
-              {
-                label: fullMap ? "Exit full screen" : "Full-screen map",
-                onSelect: () => setFullMap((f) => !f),
-              },
-            ]}
+            fullScreen={{ active: fullMap, toggle: () => setFullMap(!fullMap) }}
             insets={{
               top: topInset,
               left: panelSpace,
@@ -857,6 +897,7 @@ export default function NavigationView() {
             defaultOpen={!sheetLayout}
             isStart={start === info.id}
             isDest={dest === info.id}
+            mine={placeFocus?.mode === "mine" && placeFocus.id === info.id}
             onClose={() => setSelected(null)}
             onDirections={() => {
               setSelected(null);

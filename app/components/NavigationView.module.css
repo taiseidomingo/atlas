@@ -1317,3 +1317,19 @@
     display: none;
   }
 }
+
+/* "Your claimed room" on the place card (opened from the Teacher Portal). */
+.mineChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  margin: 2px 0;
+  padding: 2px 9px 2px 7px;
+  border-radius: 999px;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-style: normal;
+  font-size: 0.76rem;
+  font-weight: 750;
+}

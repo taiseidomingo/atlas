@@ -519,3 +519,73 @@ body:has(.navShell) .header {
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
 }
+
+/* ---- Teacher Portal: claimed room banner ---- */
+.claimBanner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 14px 14px 14px 16px;
+  border: 1px solid #99f6e4;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, #f0fdfa, #ecfeff);
+  animation: claimIn 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.claimBannerIcon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #0d9488;
+  color: #fff;
+  flex: none;
+  box-shadow: 0 6px 14px rgba(13, 148, 136, 0.3);
+}
+.claimBannerText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.claimBannerText strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.claimBannerText span {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.claimBannerGo {
+  flex: none;
+  background: #0d9488;
+  box-shadow: 0 6px 16px rgba(13, 148, 136, 0.28);
+}
+.claimBannerGo:hover:not(:disabled) {
+  background: #0f766e;
+}
+@keyframes claimIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 520px) {
+  .claimBanner {
+    flex-wrap: wrap;
+  }
+  .claimBannerGo {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .claimBanner {
+    animation: none;
+  }
+}
