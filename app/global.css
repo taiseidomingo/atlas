@@ -508,8 +508,8 @@ html[data-ui="mobile"] .select {
   }
 }
 
-/* Full-screen map: hide the site header too. */
-body:has(.navFull) .header {
+/* The map page is map-first: its own menu replaces the site header. */
+body:has(.navShell) .header {
   display: none;
 }
 

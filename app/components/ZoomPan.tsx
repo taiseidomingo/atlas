@@ -33,6 +33,8 @@ import styles from "./CampusMap.module.css";
  */
 
 const MAX_SCALE = 14;
+/** Zooming out below the base size lets the whole map fit beside side panels. */
+const MIN_SCALE = 0.6;
 type View = { s: number; x: number; y: number };
 type Pt = { x: number; y: number };
 
@@ -49,6 +51,8 @@ export type MapFrame =
       box: { x0: number; y0: number; x1: number; y1: number };
       /** Never zoom in further than this. */
       maxWidth: MapWidth;
+      /** Never zoom out further than this (keeps labels readable on phones). */
+      minWidth?: MapWidth;
     }
   /**
    * Fill the uncovered area (no empty margins), centred on a spot; then
@@ -172,11 +176,14 @@ export default function ZoomPan({
     (v: View): View => {
       const { w: vw, h: vh } = sizeRef.current;
       const b = base(vw, vh);
-      const s = Math.min(MAX_SCALE, Math.max(1, v.s));
+      const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.s));
       const W = b.w * s;
       const H = b.h * s;
-      const x = W <= vw ? (vw - W) / 2 : Math.min(0, Math.max(vw - W, v.x));
-      const y = H <= vh ? (vh - H) / 2 : Math.min(0, Math.max(vh - H, v.y));
+      // No empty edges in the open part of the screen; the map may slide
+      // under the overlays (side panel, top bar) so all of it can be seen.
+      const ins = insetsRef.current;
+      const x = Math.min(Math.max(0, vw - W) + ins.left, Math.max(Math.min(0, vw - W) - ins.right, v.x));
+      const y = Math.min(Math.max(0, vh - H) + ins.top, Math.max(Math.min(0, vh - H) - ins.bottom, v.y));
       return { s, x, y };
     },
     [base],
@@ -217,26 +224,41 @@ export default function ZoomPan({
         if (frame.minWidth) s = Math.max(s, px(frame.minWidth) / b.w);
         cx = frame.fx * b.w;
         cy = frame.fy * b.h;
-        if (frame.alignTop && b.h * Math.min(MAX_SCALE, Math.max(1, s)) > ah) {
-          const sc = Math.min(MAX_SCALE, Math.max(1, s));
+        if (frame.alignTop && b.h * Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)) > ah) {
+          const sc = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
           return { s: sc, x: ax + aw / 2 - cx * sc, y: ay };
         }
       } else if (frame.kind === "box") {
         const bw = Math.max(0.01, frame.box.x1 - frame.box.x0) * b.w;
         const bh = Math.max(0.01, frame.box.y1 - frame.box.y0) * b.h;
         s = Math.min(aw / bw, ah / bh, px(frame.maxWidth) / b.w);
+        if (frame.minWidth) s = Math.max(s, px(frame.minWidth) / b.w);
         cx = ((frame.box.x0 + frame.box.x1) / 2) * b.w;
         cy = ((frame.box.y0 + frame.box.y1) / 2) * b.h;
       } else {
         return { s: 1, x: (vw - b.w) / 2, y: (vh - b.h) / 2 };
       }
-      s = Math.min(MAX_SCALE, Math.max(1, s));
+      s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
       return { s, x: ax + aw / 2 - cx * s, y: ay + ah / 2 - cy * s };
     },
     [base],
   );
 
   const home = useCallback(() => frameView(homeRef.current), [frameView]);
+
+  // A side panel opening or closing: slide the map so the same spot stays
+  // in the middle of the open area.
+  // (A different map coming up frames itself with the new insets.)
+  const sideInsets = useRef({ left: insets.left, right: insets.right, key: resetKey });
+  useEffect(() => {
+    const prev = sideInsets.current;
+    sideInsets.current = { left: insets.left, right: insets.right, key: resetKey };
+    if (prev.key !== resetKey || resetKey === null) return;
+    const dx = (insets.left - prev.left - (insets.right - prev.right)) / 2;
+    if (dx === 0 || sizeRef.current.w === 0) return;
+    const v = viewRef.current;
+    commit({ ...v, x: v.x + dx }, true);
+  }, [insets.left, insets.right, resetKey, commit]);
 
   const applyTarget = useCallback(
     (t: ZoomTarget) => {
@@ -302,7 +324,7 @@ export default function ZoomPan({
     (factor: number, at?: Pt, smooth = true) => {
       const { w: vw, h: vh } = sizeRef.current;
       const v = viewRef.current;
-      const s = Math.min(MAX_SCALE, Math.max(1, v.s * factor));
+      const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.s * factor));
       const k = s / v.s;
       const c = at ?? { x: vw / 2, y: vh / 2 };
       commit({ s, x: c.x - (c.x - v.x) * k, y: c.y - (c.y - v.y) * k }, smooth);
@@ -367,7 +389,7 @@ export default function ZoomPan({
       const [a, b] = pts;
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const s = Math.min(MAX_SCALE, Math.max(1, (g.view.s * dist) / g.dist));
+      const s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, (g.view.s * dist) / g.dist));
       const k = s / g.view.s;
       commit({
         s,

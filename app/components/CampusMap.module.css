@@ -1420,7 +1420,9 @@
   white-space: nowrap;
 }
 .floorRailHigh {
-  top: 64px;
+  top: calc(var(--map-inset-top, 52px) + 8px);
+  left: calc(var(--map-inset-left, 0px) + 12px);
+  max-height: calc(100% - var(--map-inset-top, 52px) - 90px);
 }
 .zoomControls {
   gap: 0;
@@ -1484,4 +1486,96 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* =====================================================================
+   Campus overview, drawn like the floor plans
+   ===================================================================== */
+.stage {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.75), transparent 52%),
+    radial-gradient(circle at 92% 100%, rgba(199, 210, 254, 0.55), transparent 48%),
+    #e6ecf7;
+}
+.campusSlab {
+  fill: #edf1f9;
+  stroke: #d3dcee;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 10px 28px rgba(15, 26, 74, 0.1));
+}
+.campusTiles {
+  filter: drop-shadow(0 3px 6px rgba(15, 26, 74, 0.14));
+}
+.campusTile {
+  stroke: #ffffff;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  transition: filter 160ms ease, stroke 160ms ease, stroke-width 160ms ease;
+}
+.ct_building { fill: #3346d3; }
+.ct_facility { fill: #c2531a; }
+.ct_food { fill: #d63a7a; }
+.ct_cr { fill: #0277b5; }
+.ct_green { fill: #2f8a57; }
+.ct_gate { fill: #475569; }
+.ct_service { fill: #6b7a95; }
+.swc_building { background: #3346d3; }
+.swc_facility { background: #c2531a; }
+.swc_food { background: #d63a7a; }
+.swc_cr { background: #0277b5; }
+.swc_green { background: #2f8a57; }
+.swc_gate { background: #475569; }
+.swc_service { background: #6b7a95; }
+.swatchBadge {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 2px #3346d3;
+}
+.roomGroup.hoverable:hover .campusTile,
+.roomGroup:focus-visible .campusTile {
+  filter: brightness(1.12);
+}
+.campusTile.roomSelected,
+.campusTile.roomStart,
+.campusTile.roomDest {
+  stroke-width: 4px;
+}
+.enterBadge circle {
+  fill: #ffffff;
+  stroke: rgba(15, 26, 74, 0.12);
+  stroke-width: 1;
+}
+.enterBadge path {
+  fill: none;
+  stroke: #3346d3;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+/* Campus labels: same weight and halo as room labels. */
+.label {
+  stroke: rgba(10, 18, 60, 0.32);
+  stroke-width: 0.12em;
+}
+.hallEdge,
+.hallFill {
+  fill: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .campusTile {
+    transition: none;
+  }
+}
+
+/* Browsing a category: everything else steps back. */
+.campusTile.faded {
+  opacity: 0.22;
+  filter: saturate(0.4);
+}
+.campusTile {
+  transition: filter 160ms ease, stroke 160ms ease, stroke-width 160ms ease, opacity 260ms ease;
 }

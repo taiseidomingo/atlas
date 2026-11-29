@@ -273,6 +273,56 @@ function imageRoomRect(
 const CAMPUS_LABEL_MAX = 110;
 const CAMPUS_LABEL_SCALE = 1.5;
 
+/**
+ * Campus overview drawn like the floor plans: a light "slab" for the
+ * grounds, white walkways, and rounded colour-coded tiles for every place.
+ */
+export type CampusTone = "building" | "facility" | "food" | "cr" | "green" | "gate" | "service";
+export const CAMPUS_TONE_LABEL: Record<CampusTone, string> = {
+  building: "Building",
+  facility: "Facility",
+  food: "Food",
+  cr: "Comfort room",
+  green: "Seating area",
+  gate: "Gate",
+  service: "Service area",
+};
+function campusTone(type: string, label: string, buildingId?: BuildingId): CampusTone {
+  if (/gate/i.test(type)) return "gate";
+  if (buildingId && buildingId !== "gym") return "building";
+  const t = `${type} ${label}`.toLowerCase();
+  if (/canteen|food/.test(t)) return "food";
+  if (/comfort|\bcr\b/.test(t)) return "cr";
+  if (/bench|seat/.test(t)) return "green";
+  if (/maint/.test(t)) return "service";
+  return "facility";
+}
+/** Grounds area that holds every campus place (the "slab"). */
+const CAMPUS_CONTENT: Rect = { x: 1120, y: 24, w: 5780, h: 4468 };
+/** Rounded-corner radius of campus tiles, in campus units. */
+const CAMPUS_TILE_R = 34;
+
+/** Outdoor walkway segments (from the routing graph), in campus units. */
+let campusWalkCache: [Pt, Pt][] | null = null;
+function campusWalkways(): [Pt, Pt][] {
+  if (campusWalkCache) return campusWalkCache;
+  const outdoor = (id: string) => !buildingOfNode(id) || isCampusAnchored(id);
+  const segs: [Pt, Pt][] = [];
+  for (const e of routingGraph.edges) {
+    if (!outdoor(e.from) || !outdoor(e.to)) continue;
+    const a = nodeById.get(e.from);
+    const c = nodeById.get(e.to);
+    if (!a || !c) continue;
+    if (a.kind !== "junction" && c.kind !== "junction") continue;
+    segs.push([
+      { x: a.x, y: a.y },
+      { x: c.x, y: c.y },
+    ]);
+  }
+  campusWalkCache = segs;
+  return segs;
+}
+
 function shortName(name: string): string {
   return name.replace(/ \((New|Old) Building\)$/, "");
 }
@@ -503,17 +553,46 @@ function Tag({
 }
 
 /**
+ * "Has floor plans" badge in the top-right corner of a campus building,
+ * the same size on screen at every zoom level.
+ */
+function EnterBadge({ x, y }: { x: number; y: number }) {
+  const { baseWidth } = useMapScale();
+  const k = 1 / Math.max(0.0001, baseWidth / CAMPUS_VIEWBOX.w);
+  return (
+    <g transform={`translate(${x} ${y})`} pointerEvents="none" className={styles.enterBadge}>
+      <g style={{ transform: `scale(calc(${k.toFixed(4)} / var(--zoom, 1)))` }}>
+        <circle cx={-15} cy={15} r={10.5} />
+        <path d="M-15 9.5 -20.5 12.3 -15 15.1 -9.5 12.3Z M-20.5 15.6 -15 18.4 -9.5 15.6" />
+      </g>
+    </g>
+  );
+}
+
+/**
  * How large the map is drawn (content width in CSS pixels) for each kind of
  * view. Navigation-focused: places and routes are shown close up; the whole
  * campus only when asked for ("whole map" button).
  */
 const MAP_WIDTH = {
-  // Campus labels ~10-18px on a phone, a few blocks in view.
-  campusDefault: { px: 1250, perScreen: 1.7 },
-  // A searched place / professor's office / start point.
-  campusPlace: { px: 1800, perScreen: 2.6 },
+  // Area around a spot (choosing a start): a few blocks in view.
+  campusDefault: { px: 1100, perScreen: 1.35 },
+  // A searched place / professor's office / start point: close enough to
+  // read, far enough to see what is around it.
+  campusPlace: { px: 1250, perScreen: 1.5 },
   // Short routes get this close; long ones zoom out just enough to fit.
-  campusRouteMax: { px: 2300, perScreen: 3.2 },
+  campusRouteMax: { px: 1300, perScreen: 1.4 },
+  // Opening view: the whole campus, but never so small that labels can't
+  // be read (phones show the middle of campus and pan from there).
+  campusOverviewMin: { px: 860, perScreen: 0 },
+};
+
+/** The whole campus grounds as map fractions (the opening view). */
+const CAMPUS_BOX = {
+  x0: CAMPUS_CONTENT.x / CAMPUS_VIEWBOX.w,
+  y0: CAMPUS_CONTENT.y / CAMPUS_VIEWBOX.h,
+  x1: (CAMPUS_CONTENT.x + CAMPUS_CONTENT.w) / CAMPUS_VIEWBOX.w,
+  y1: (CAMPUS_CONTENT.y + CAMPUS_CONTENT.h) / CAMPUS_VIEWBOX.h,
 };
 
 /**
@@ -522,7 +601,7 @@ const MAP_WIDTH = {
  */
 const INDOOR_PX_PER_UNIT = {
   max: 0.15, // default view on large screens (never below the floor's readable scale)
-  place: 0.19, // a searched / tapped room
+  place: 0.14, // a searched / tapped room
   routeMax: 0.16, // short indoor routes get this close
 };
 
@@ -800,6 +879,11 @@ interface CampusMapProps {
   /** "Tap your current location" mode: taps report places via onPick. */
   picking?: boolean;
   onPick?: (id: string) => void;
+  /**
+   * Browsing a category: campus tiles that hold none of it fade back.
+   * Buildings by id, outdoor places by node id.
+   */
+  emphasis?: { buildings: Set<string>; nodes: Set<string> } | null;
 }
 
 export default function CampusMap({
@@ -823,6 +907,7 @@ export default function CampusMap({
   insets: pageInsets,
   hideBackButton = false,
   extraMenuItems = [],
+  emphasis = null,
 }: CampusMapProps = {}) {
   const [zoomTarget, setZoomTarget] = useState<ZoomTarget | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -1214,7 +1299,12 @@ export default function CampusMap({
             };
           }
         }
-        return { kind: "point", fx: 0.5, fy: 0.47, width: MAP_WIDTH.campusDefault };
+        return {
+          kind: "box",
+          box: CAMPUS_BOX,
+          maxWidth: { px: 100000, perScreen: 0 },
+          minWidth: MAP_WIDTH.campusOverviewMin,
+        };
       }
       const floorNo = f ?? 1;
       const d = displayOf(b, floorNo);
@@ -1287,7 +1377,7 @@ export default function CampusMap({
             width: indoorWidth(
               v.building,
               v.floor,
-              Math.max(INDOOR_PX_PER_UNIT.place, readableScale(v.building, v.floor) * 1.4),
+              Math.max(INDOOR_PX_PER_UNIT.place, readableScale(v.building, v.floor)),
             ),
           },
         });
@@ -2039,7 +2129,16 @@ export default function CampusMap({
             </div>
           </aside>
         )}
-        <div className={styles.stage} ref={stageRef}>
+        <div
+          className={styles.stage}
+          ref={stageRef}
+          style={
+            {
+              "--map-inset-top": `${pageInsets?.top ?? 0}px`,
+              "--map-inset-left": `${pageInsets?.left ?? 0}px`,
+            } as React.CSSProperties
+          }
+        >
           <div className={styles.srOnly} aria-live="polite">
             {phaseLabel}
           </div>
@@ -2074,6 +2173,10 @@ export default function CampusMap({
                       active: indoorD.rotated,
                       onSelect: () => setRotatePref(indoorD.rotated ? "off" : "on"),
                     },
+                  ]
+                : []),
+              ...(phase === "building" || phase === "campus"
+                ? [
                     {
                       label: "Map legend",
                       active: legendOpen,
@@ -2116,15 +2219,55 @@ export default function CampusMap({
                 }
                 onMouseLeave={() => setBuilderCursor(null)}
               >
-                <image
-                  href={campusMap01.src}
-                  x="0"
-                  y="0"
-                  width={CAMPUS_VIEWBOX.w}
-                  height={CAMPUS_VIEWBOX.h}
-                  preserveAspectRatio="none"
+                {/* Grounds, then walkways, then places (same look as the floor plans). */}
+                <rect
+                  x={CAMPUS_CONTENT.x}
+                  y={CAMPUS_CONTENT.y}
+                  width={CAMPUS_CONTENT.w}
+                  height={CAMPUS_CONTENT.h}
+                  rx={120}
+                  className={styles.campusSlab}
                   pointerEvents="none"
                 />
+                {builderMode ? (
+                  // Admin tracing works on the original drawing.
+                  <image
+                    href={campusMap01.src}
+                    x="0"
+                    y="0"
+                    width={CAMPUS_VIEWBOX.w}
+                    height={CAMPUS_VIEWBOX.h}
+                    preserveAspectRatio="none"
+                    pointerEvents="none"
+                    opacity={0.5}
+                  />
+                ) : (
+                  <g pointerEvents="none">
+                    {campusWalkways().map(([a, b], i) => (
+                      <line
+                        key={`we${i}`}
+                        x1={a.x}
+                        y1={a.y}
+                        x2={b.x}
+                        y2={b.y}
+                        strokeWidth={118}
+                        className={styles.hallEdge}
+                      />
+                    ))}
+                    {campusWalkways().map(([a, b], i) => (
+                      <line
+                        key={`wf${i}`}
+                        x1={a.x}
+                        y1={a.y}
+                        x2={b.x}
+                        y2={b.y}
+                        strokeWidth={92}
+                        className={styles.hallFill}
+                      />
+                    ))}
+                  </g>
+                )}
+                <g className={styles.campusTiles}>
                 {campusShapes.map((s) => {
                   const representedBuildingId =
                     s.buildingId ??
@@ -2180,24 +2323,32 @@ export default function CampusMap({
                   );
                   const kind = pinKind(s.nodeId);
                   const selectable = !!s.nodeId || !!s.buildingId;
-                  const cls = [
-                    styles.shape,
-                    styles[`tone_${s.tone}`],
-                    selectable ? styles.hoverable : "",
+                  const tone = campusTone(s.type, s.label, representedBuildingId);
+                  const isSel =
                     (selectedId && selectedId === s.nodeId) ||
+                    (highlightId && highlightId === s.nodeId) ||
                     (roomEditingMode &&
                       shapeManagedId &&
-                      selectedManagedId === shapeManagedId)
-                      ? styles.isSelected
-                      : "",
-                    kind === "start" ? styles.isStart : "",
-                    kind === "dest" ? styles.isDest : "",
+                      selectedManagedId === shapeManagedId);
+                  const faded =
+                    !!emphasis &&
+                    !(representedBuildingId && emphasis.buildings.has(representedBuildingId)) &&
+                    !(s.nodeId && emphasis.nodes.has(s.nodeId));
+                  const cls = [
+                    styles.campusTile,
+                    styles[`ct_${tone}`],
+                    faded ? styles.faded : "",
+                    isSel ? styles.roomSelected : "",
+                    kind === "start" ? styles.roomStart : "",
+                    kind === "dest" ? styles.roomDest : "",
                   ].join(" ");
                   const cx = s.x + s.w / 2;
                   const cy = s.y + s.h / 2;
+                  const enterable = !!representedBuildingId && s.id !== "gym-stage";
                   return (
                     <g
                       key={s.id}
+                      className={`${styles.roomGroup} ${selectable ? styles.hoverable : ""}`}
                       onClick={() => onShapeClick(s)}
                       role={selectable ? "button" : undefined}
                       tabIndex={selectable ? 0 : undefined}
@@ -2219,19 +2370,10 @@ export default function CampusMap({
                         y={s.y}
                         width={s.w}
                         height={s.h}
-                        rx={3}
-                        className={
-                          campusMap01
-                            ? styles.imageHitbox +
-                              " " +
-                              ((roomEditingMode &&
-                                selectedManagedId === (shapeManagedId ?? "")) ||
-                              (selectedId && selectedId === s.nodeId)
-                                ? styles.isSelected
-                                : "")
-                            : cls
-                        }
+                        rx={Math.min(CAMPUS_TILE_R, s.w / 3, s.h / 3)}
+                        className={cls}
                       />
+                      {enterable && <EnterBadge x={s.x + s.w} y={s.y} />}
                       <defs>
                         <clipPath
                           id={shapeClipId}
@@ -2303,16 +2445,23 @@ export default function CampusMap({
                       CAMPUS_LABEL_MAX * 1.4,
                       CAMPUS_LABEL_SCALE,
                     );
+                    // The Old Building is T-shaped: the lower wing is drawn
+                    // first and tucked under the main block (no notches).
                     const hitRects =
                       b.id === "old"
                         ? [
+                            { x: 2868, y: 3180, w: 2432, h: 552 },
                             { x: 2380, y: 2508, w: 3412, h: 736 },
-                            { x: 2868, y: 3244, w: 2432, h: 488 },
                           ]
                         : [b.rect];
+                    const buildingSelected =
+                      roomEditingMode && selectedManagedId === buildingNameKey(b.id);
+                    const buildingKind =
+                      startId === b.entranceId ? "start" : destId === b.entranceId ? "dest" : null;
                     return (
                       <g
                         key={b.id}
+                        className={`${styles.roomGroup} ${styles.hoverable}`}
                         onClick={() => {
                           if (builderMode || phase !== "campus") return;
                           if (isAdmin && roomEditingMode) {
@@ -2362,15 +2511,18 @@ export default function CampusMap({
                             y={rect.y}
                             width={rect.w}
                             height={rect.h}
-                            rx={4}
-                            className={`${styles.imageHitbox} ${
-                              roomEditingMode &&
-                              selectedManagedId === buildingNameKey(b.id)
-                                ? styles.isSelected
-                                : ""
-                            }`}
+                            rx={CAMPUS_TILE_R * 1.4}
+                            className={[
+                              styles.campusTile,
+                              styles.ct_building,
+                              emphasis && !emphasis.buildings.has(b.id) ? styles.faded : "",
+                              buildingSelected ? styles.roomSelected : "",
+                              buildingKind === "start" ? styles.roomStart : "",
+                              buildingKind === "dest" ? styles.roomDest : "",
+                            ].join(" ")}
                           />
                         ))}
+                        <EnterBadge x={hitRects[hitRects.length - 1].x + hitRects[hitRects.length - 1].w} y={b.rect.y} />
                         <defs>
                           <clipPath
                             id={buildingClipId}
@@ -2428,6 +2580,7 @@ export default function CampusMap({
                       </g>
                     );
                   })}
+                </g>
 
                 {campusRoute.length > 1 && (
                   <g pointerEvents="none">
@@ -2999,6 +3152,27 @@ export default function CampusMap({
                 </div>
               )}
             </>
+          )}
+          {phase === "campus" && legendOpen && (
+            <div className={styles.legend} role="dialog" aria-label="Map legend">
+              <strong>Legend</strong>
+              <ul>
+                {(Object.keys(CAMPUS_TONE_LABEL) as CampusTone[]).map((c) => (
+                  <li key={c}>
+                    <span className={`${styles.swatch} ${styles[`swc_${c}`]}`} aria-hidden="true" />
+                    {CAMPUS_TONE_LABEL[c]}
+                  </li>
+                ))}
+                <li>
+                  <span className={`${styles.swatch} ${styles.sw_hall}`} aria-hidden="true" />
+                  Walkway
+                </li>
+                <li>
+                  <span className={styles.swatchBadge} aria-hidden="true" />
+                  Has floor plans
+                </li>
+              </ul>
+            </div>
           )}
 
           {hasPins && !hideSidebar && phase !== "in" && phase !== "out" && (

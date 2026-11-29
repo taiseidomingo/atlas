@@ -141,6 +141,18 @@
       "checkOut": "2026-11-27T15:40:33.208Z",
       "durationMinutes": 4,
       "status": "released"
+    },
+    {
+      "id": "1795968118137-re4810",
+      "professor": "Prof. Taisei Domingo",
+      "professorId": "taisei",
+      "nodeId": "OB-2.2-FUNCTION",
+      "roomName": "Function Hall",
+      "floor": "Old Building, Floor 2.2",
+      "checkIn": "2026-11-29T16:01:58.137Z",
+      "checkOut": null,
+      "durationMinutes": null,
+      "status": "active"
     }
   ]
 }

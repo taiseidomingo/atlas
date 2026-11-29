@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type PointerEvent as RPE,
 } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import CampusMap, {
   AdminMapTool,
@@ -22,10 +23,19 @@ import CampusMap, {
 } from "./CampusMap";
 import AssistantChat from "./AssistantChat";
 import Icon from "./Icon";
+import {
+  CategoryChips,
+  ExplorePanel,
+  MapDrawer,
+  MapSearch,
+  useExplorePlaces,
+  type DrawerItem,
+  type ExploreCat,
+} from "./MapExplore";
 import { routingGraph, routingNodeById } from "@/lib/routingGraph";
 import { geoReady, toMapPoint } from "@/lib/geo";
 import { getPlaceInfo } from "@/lib/placeInfo";
-import { buildingOfNode } from "@/lib/mapData";
+import { buildingById, buildingOfNode } from "@/lib/mapData";
 import type { BuildingId } from "@/lib/mapData";
 import { buildingDisplayName, displayName, floorDisplayName } from "@/lib/locationNames";
 import { buildRouteGuide, type NameLookup } from "@/lib/routeGuide";
@@ -34,7 +44,7 @@ import { chat, useChat } from "@/lib/chatStore";
 import styles from "./NavigationView.module.css";
 
 type Focus = (MapFocus & { nonce: number }) | null;
-type Tab = "assistant" | "directions";
+type Tab = "explore" | "assistant" | "directions";
 type Sheet = "min" | "mid" | "max";
 type LocStatus = "locating" | "onCampus" | "offCampus" | "denied" | "unavailable" | "uncalibrated";
 
@@ -243,6 +253,9 @@ function PlaceCard({
   );
 }
 
+// Desktop side panel: 384px wide plus 12px margins either side.
+const PANEL_SPACE = 408;
+
 // Phones and tablets get the bottom-sheet layout (matches the CSS breakpoint).
 const SHEET_QUERY = "(max-width: 1023px)";
 function useSheetLayout(): boolean {
@@ -283,7 +296,11 @@ export default function NavigationView() {
   const [selected, setSelected] = useState<string | null>(null);
   const [userPos, setUserPos] = useState<{ x: number; y: number } | null>(null);
   const [status, setStatus] = useState<LocStatus>(geoReady() ? "locating" : "uncalibrated");
-  const [tab, setTab] = useState<Tab>("assistant");
+  const [tab, setTab] = useState<Tab>("explore");
+  const [exploreCat, setExploreCat] = useState<ExploreCat | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Desktop: the floating panel can be tucked away to give the map the screen.
+  const [panelOpen, setPanelOpen] = useState(true);
   // Phones/tablets start with the sheet collapsed so the map gets the screen.
   const [sheet, setSheet] = useState<Sheet>("min");
   const [fullMap, setFullMap] = useState(false);
@@ -495,62 +512,229 @@ export default function NavigationView() {
       ? "Campus"
       : buildingDisplayName(names, view, BUILDING_TABS.find(([id]) => id === view)?.[1] ?? view);
 
+  // ---- explore: places by category, search, buildings -----------------------
+  const explore = useExplorePlaces(clientNames);
+  const exploreBuildings = useMemo(
+    () =>
+      BUILDING_TABS.filter(([id]) => id !== "campus").map(([id, fallback]) => ({
+        id,
+        name: buildingDisplayName(names, id, fallback),
+        floors: buildingById[id as BuildingId]?.floors.length ?? 1,
+      })),
+    [names],
+  );
+
+  // Map emphasis while a category is browsed.
+  const emphasis = useMemo(() => {
+    if (tab !== "explore" || !exploreCat) return null;
+    const buildings = new Set<string>();
+    const nodes = new Set<string>();
+    explore.places.forEach((p) => {
+      if (p.cat !== exploreCat) return;
+      if (p.building) buildings.add(p.building);
+      else nodes.add(p.id);
+    });
+    return { buildings, nodes };
+  }, [tab, exploreCat, explore.places]);
+
+  /** Show a tab: opens the desktop panel, or lifts the phone sheet. */
+  const openTab = (t: Tab) => {
+    setTab(t);
+    setFullMap(false);
+    setPanelOpen(true);
+    if (sheetLayout) setSheet((s) => (s === "min" ? "mid" : s));
+  };
+  const pickPlace = (id: string) => {
+    nav.showPlace(id);
+    setSelected(id);
+    if (sheetLayout) setSheet("min");
+  };
+  const ask = (question: string) => {
+    openTab("assistant");
+    chat.send(question);
+  };
+  const chooseCat = (c: ExploreCat | null) => {
+    setExploreCat(c);
+    if (c) openTab("explore");
+  };
+  const openBuilding = (id: string) => {
+    const entry = BUILDING_TABS.find(([b]) => b === id);
+    if (entry) goTo(entry[2]);
+    if (sheetLayout) setSheet("min");
+  };
+
+  const menuSections: { title: string; items: DrawerItem[] }[] = [
+    {
+      title: "Explore",
+      items: [
+        {
+          icon: "map",
+          label: "Campus overview",
+          hint: "See the whole campus at a glance",
+          onSelect: () => goTo({ kind: "campus" }),
+        },
+        {
+          icon: "compass",
+          label: "Browse places",
+          hint: "Offices, classrooms, labs and more",
+          onSelect: () => {
+            setExploreCat(null);
+            openTab("explore");
+          },
+        },
+        {
+          icon: "layers",
+          label: "Buildings & floor plans",
+          hint: "Step inside, floor by floor",
+          onSelect: () => {
+            setFullMap(false);
+            setSwitcherOpen(true);
+          },
+        },
+      ],
+    },
+    {
+      title: "Get there",
+      items: [
+        {
+          icon: "sparkle",
+          label: "Ask ATLAS",
+          hint: "Find rooms and professors by asking",
+          onSelect: () => openTab("assistant"),
+        },
+        {
+          icon: "route",
+          label: "Plan a route",
+          hint: "Walking directions between two places",
+          onSelect: () => openTab("directions"),
+        },
+        {
+          icon: "locate",
+          label: "Set where I am",
+          hint: "Tap your spot on the map",
+          onSelect: () => nav.beginPick(dest),
+        },
+      ],
+    },
+    {
+      title: "Map",
+      items: [
+        {
+          icon: "expand",
+          label: "Full-screen map",
+          hint: "Hide panels and browse freely",
+          active: fullMap,
+          onSelect: () => setFullMap((f) => !f),
+        },
+      ],
+    },
+    {
+      title: "ATLAS",
+      items: [
+        { icon: "home", label: "Home", href: "/" },
+        { icon: "user", label: "Teacher Portal", hint: "Faculty and admin sign-in", href: "/teacher" },
+      ],
+    },
+  ];
+
+  // Desktop: the panel floats over the map's left side; framing and the
+  // bottom cards keep clear of it.
+  const panelVisible = !sheetLayout && panelOpen && !fullMap;
+  const panelSpace = panelVisible ? PANEL_SPACE : 0;
+  const showChips = !fullMap && !picking;
+
+  const menuButton = (
+    <button
+      type="button"
+      className={styles.menuBtn}
+      onClick={() => setMenuOpen(true)}
+      aria-label="Open menu"
+      aria-haspopup="dialog"
+      aria-expanded={menuOpen}
+    >
+      <Icon name="menu" size={21} />
+    </button>
+  );
+
+  const search = (leading?: React.ReactNode) => (
+    <MapSearch
+      index={explore.index}
+      places={explore.places}
+      onPick={pickPlace}
+      onAsk={ask}
+      leading={leading}
+    />
+  );
+
+  const switcher = (
+    <div className={styles.switcher}>
+      {view !== "campus" && (
+        <button
+          type="button"
+          className={styles.switchBack}
+          onClick={() => goTo({ kind: "campus" })}
+          aria-label="Back to the campus map"
+          title="Campus"
+        >
+          <Icon name="arrowLeft" size={18} />
+        </button>
+      )}
+      <button
+        type="button"
+        className={styles.switchBtn}
+        onClick={() => setSwitcherOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={switcherOpen}
+        aria-label={`Showing ${currentViewName}. Choose a building`}
+      >
+        <Icon name={view === "campus" ? "map" : "building"} size={16} />
+        <span>{currentViewName}</span>
+        <Icon name="chevronDown" size={16} />
+      </button>
+      {switcherOpen && (
+        <>
+          <div className={styles.scrim} onClick={() => setSwitcherOpen(false)} aria-hidden="true" />
+          <div className={styles.switchMenu} role="menu">
+            <p className={styles.switchHint}>Jump to</p>
+            {BUILDING_TABS.map(([id, fallback, f]) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={view === id}
+                className={`${styles.switchItem} ${view === id ? styles.switchOn : ""}`}
+                onClick={() => {
+                  setSwitcherOpen(false);
+                  goTo(f);
+                  if (sheetLayout) setSheet("min");
+                }}
+              >
+                <span className={styles.switchIcon} aria-hidden="true">
+                  <Icon name={id === "campus" ? "map" : "building"} size={16} />
+                </span>
+                <span>{id === "campus" ? "Campus overview" : buildingDisplayName(names, id, fallback)}</span>
+                {view === id && <Icon name="check" size={16} />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  // Height of the overlays along the top of the map (kept out of framing).
+  const topInset = sheetLayout ? (showChips ? 116 : 70) : panelVisible ? 64 : 76;
+
   return (
-    <div className={`${styles.shell} navShell ${fullMap ? `${styles.full} navFull` : ""}`} ref={shellRef}>
+    <div
+      className={`${styles.shell} navShell ${fullMap ? `${styles.full} navFull` : ""} ${
+        panelOpen && !fullMap ? "" : styles.panelClosed
+      }`}
+      ref={shellRef}
+      style={{ "--panel-space": `${panelSpace}px` } as React.CSSProperties}
+    >
       {/* ---------------- map ---------------- */}
       <section className={styles.mapArea} aria-label="Campus map">
-        <div className={styles.mapTop}>
-          <div className={styles.switcher}>
-            {view !== "campus" && (
-              <button
-                type="button"
-                className={styles.switchBack}
-                onClick={() => goTo({ kind: "campus" })}
-                aria-label="Back to the campus map"
-                title="Campus"
-              >
-                <Icon name="arrowLeft" size={18} />
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.switchBtn}
-              onClick={() => setSwitcherOpen((o) => !o)}
-              aria-haspopup="menu"
-              aria-expanded={switcherOpen}
-              aria-label={`Showing ${currentViewName}. Choose a building`}
-            >
-              <Icon name={view === "campus" ? "map" : "building"} size={16} />
-              <span>{currentViewName}</span>
-              <Icon name="chevronDown" size={16} />
-            </button>
-            {switcherOpen && (
-              <>
-                <div className={styles.scrim} onClick={() => setSwitcherOpen(false)} aria-hidden="true" />
-                <div className={styles.switchMenu} role="menu">
-                  {BUILDING_TABS.map(([id, fallback, f]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={view === id}
-                      className={`${styles.switchItem} ${view === id ? styles.switchOn : ""}`}
-                      onClick={() => {
-                        setSwitcherOpen(false);
-                        goTo(f);
-                      }}
-                    >
-                      <Icon name={id === "campus" ? "map" : "building"} size={16} />
-                      <span>{id === "campus" ? "Campus map" : buildingDisplayName(names, id, fallback)}</span>
-                      {view === id && <Icon name="check" size={16} />}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
         <div className={styles.mapCanvas}>
           <CampusMap
             hideSidebar
@@ -571,6 +755,7 @@ export default function NavigationView() {
             picking={picking}
             onPick={nav.pick}
             hideBackButton
+            emphasis={emphasis}
             extraMenuItems={[
               {
                 label: fullMap ? "Exit full screen" : "Full-screen map",
@@ -578,11 +763,46 @@ export default function NavigationView() {
               },
             ]}
             insets={{
-              top: 58,
+              top: topInset,
+              left: panelSpace,
               // Bottom cards (pick / tapped place / route) and the floor chip.
               bottom: picking || info ? (sheetLayout ? 170 : 140) : guide && !routeMin ? 120 : 56,
             }}
           />
+        </div>
+
+        <div className={styles.mapTop}>
+          {/* Phones always; desktop only while the side panel is hidden (CSS decides,
+              so the first paint is right before scripts run). */}
+          <div className={styles.topSearch}>
+            {search(
+              <>
+                <span className={styles.phoneOnly}>{menuButton}</span>
+                <button
+                  type="button"
+                  className={`${styles.menuBtn} ${styles.desktopOnly}`}
+                  onClick={() => {
+                    setFullMap(false);
+                    setPanelOpen(true);
+                  }}
+                  aria-label="Show side panel"
+                  title="Show panel"
+                >
+                  <Icon name="sidebar" size={20} />
+                </button>
+              </>,
+            )}
+          </div>
+          {(showChips || view !== "campus") && (
+            <div className={styles.topRow}>
+              {switcher}
+              {showChips && (
+                <div className={styles.chipsWrap}>
+                  <CategoryChips active={tab === "explore" ? exploreCat : null} onChoose={chooseCat} />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {fullMap && !picking && (
@@ -591,7 +811,7 @@ export default function NavigationView() {
             className={styles.askFab}
             onClick={() => {
               setFullMap(false);
-              setTab("assistant");
+              openTab("assistant");
             }}
           >
             <Icon name="sparkle" size={17} /> Ask ATLAS
@@ -641,6 +861,8 @@ export default function NavigationView() {
             onDirections={() => {
               setSelected(null);
               setTab("assistant");
+              setPanelOpen(true);
+              setFullMap(false);
               chat.directionsTo(info.id, info.name);
             }}
             onStart={() => {
@@ -650,7 +872,7 @@ export default function NavigationView() {
             onDest={() => {
               nav.setDest(info.id);
               setSelected(null);
-              if (!start) setTab("directions");
+              if (!start) openTab("directions");
             }}
           />
         )}
@@ -677,8 +899,7 @@ export default function NavigationView() {
                   type="button"
                   className={styles.stepSteps}
                   onClick={() => {
-                    setTab("directions");
-                    setSheet("mid");
+                    openTab("directions");
                   }}
                 >
                   Steps
@@ -707,45 +928,38 @@ export default function NavigationView() {
               </button>
             </div>
             {guide.legs.length > 1 && (
-            <div className={styles.stepper} role="list" aria-label="Route, floor by floor">
-              {guide.legs.map((l, i) => {
-                const active =
-                  l.building === null
-                    ? view === "campus"
-                    : view === l.building && (viewFloor ?? 1) === (l.floor ?? 1);
-                return (
-                  <Fragment key={i}>
-                    {i > 0 && <Icon name="chevronDown" size={14} className={styles.stepArrow} />}
-                    <button
-                      type="button"
-                      role="listitem"
-                      className={`${styles.stepChip} ${active ? styles.stepOn : ""}`}
-                      aria-current={active ? "step" : undefined}
-                      onClick={() =>
-                        goTo(
-                          l.building
-                            ? { kind: "building", id: l.building, floor: l.floor ?? 1 }
-                            : { kind: "campus" },
-                        )
-                      }
-                    >
-                      <Icon name={l.building ? "building" : "map"} size={14} />
-                      <span>{l.label.replace(/^Campus grounds$/, "Outdoors")}</span>
-                    </button>
-                  </Fragment>
-                );
-              })}
-              <button
-                type="button"
-                className={styles.stepSteps}
-                onClick={() => {
-                  setTab("directions");
-                  setSheet("mid");
-                }}
-              >
-                Steps
-              </button>
-            </div>
+              <div className={styles.stepper} role="list" aria-label="Route, floor by floor">
+                {guide.legs.map((l, i) => {
+                  const active =
+                    l.building === null
+                      ? view === "campus"
+                      : view === l.building && (viewFloor ?? 1) === (l.floor ?? 1);
+                  return (
+                    <Fragment key={i}>
+                      {i > 0 && <Icon name="chevronDown" size={14} className={styles.stepArrow} />}
+                      <button
+                        type="button"
+                        role="listitem"
+                        className={`${styles.stepChip} ${active ? styles.stepOn : ""}`}
+                        aria-current={active ? "step" : undefined}
+                        onClick={() =>
+                          goTo(
+                            l.building
+                              ? { kind: "building", id: l.building, floor: l.floor ?? 1 }
+                              : { kind: "campus" },
+                          )
+                        }
+                      >
+                        <Icon name={l.building ? "building" : "map"} size={14} />
+                        <span>{l.label.replace(/^Campus grounds$/, "Outdoors")}</span>
+                      </button>
+                    </Fragment>
+                  );
+                })}
+                <button type="button" className={styles.stepSteps} onClick={() => openTab("directions")}>
+                  Steps
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -754,10 +968,13 @@ export default function NavigationView() {
       {/* ---------------- panel / sheet ---------------- */}
       <aside
         ref={sheetRef}
-        className={styles.panel}
+        className={`${styles.panel} ${!sheetLayout && !panelVisible ? styles.panelHidden : ""}`}
         data-sheet={sheet}
+        data-tab={tab}
         style={dragHeight ? { height: dragHeight, transition: "none" } : undefined}
-        aria-label="Assistant and directions"
+        aria-label="Explore, assistant and directions"
+        aria-hidden={!sheetLayout && !panelVisible ? true : undefined}
+        inert={!sheetLayout && !panelVisible ? true : undefined}
       >
         <div
           className={styles.handle}
@@ -778,34 +995,51 @@ export default function NavigationView() {
           <span />
         </div>
 
-        <div className={`${styles.panelHead} ${sheetLayout && sheet === "min" ? styles.hidden : ""}`}>
+        <div className={styles.panelBrand}>
+          {menuButton}
+          <Link href="/" className={styles.brand} aria-label="ATLAS home">
+            <span className={styles.brandMark} aria-hidden="true">
+              <Icon name="pin" size={17} strokeWidth={2.2} />
+            </span>
+            <strong>ATLAS</strong>
+          </Link>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            onClick={() => setPanelOpen(false)}
+            aria-label="Hide side panel"
+            title="Hide panel"
+          >
+            <Icon name="chevronLeft" size={20} />
+          </button>
+        </div>
+        <div className={styles.panelSearch}>{search()}</div>
+
+        <div className={styles.panelHead}>
           <div className={styles.segment} role="tablist" aria-label="Panel">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "assistant"}
-              className={tab === "assistant" ? styles.segOn : ""}
-              onClick={() => {
-                setTab("assistant");
-                if (sheet === "min") setSheet("mid");
-              }}
-            >
-              <Icon name="sparkle" size={16} /> Assistant
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "directions"}
-              className={tab === "directions" ? styles.segOn : ""}
-              onClick={() => {
-                setTab("directions");
-                if (sheet === "min") setSheet("mid");
-              }}
-            >
-              <Icon name="route" size={16} /> Directions
-            </button>
+            {(
+              [
+                ["explore", "compass", "Explore"],
+                ["assistant", "sparkle", "Ask"],
+                ["directions", "route", "Route"],
+              ] as const
+            ).map(([id, icon, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                className={tab === id ? styles.segOn : ""}
+                onClick={() => {
+                  if (id === "explore" && tab === "explore") setExploreCat(null);
+                  openTab(id);
+                }}
+              >
+                <Icon name={icon} size={16} /> {label}
+              </button>
+            ))}
           </div>
-          {tab === "assistant" && (
+          {tab === "assistant" && (!sheetLayout || sheet !== "min") && (
             <button
               type="button"
               className={styles.iconBtn}
@@ -819,7 +1053,18 @@ export default function NavigationView() {
         </div>
 
         <div className={styles.panelBody}>
-          {tab === "assistant" ? (
+          {tab === "explore" ? (
+            <ExplorePanel
+              places={explore.places}
+              popular={explore.popular}
+              cat={exploreCat}
+              onCat={setExploreCat}
+              onPick={pickPlace}
+              buildings={exploreBuildings}
+              onBuilding={openBuilding}
+              onAsk={() => openTab("assistant")}
+            />
+          ) : tab === "assistant" ? (
             <div className={styles.assistantWrap}>
               <AssistantChat
                 compact={sheetLayout && sheet === "min"}
@@ -930,6 +1175,8 @@ export default function NavigationView() {
           )}
         </div>
       </aside>
+
+      <MapDrawer open={menuOpen} onClose={() => setMenuOpen(false)} sections={menuSections} />
     </div>
   );
 }

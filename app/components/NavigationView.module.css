@@ -4,10 +4,8 @@
    <1024px: map on top, panel as a draggable bottom sheet.
    ===================================================================== */
 .shell {
+  --panel-space: 0px;
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(360px, 410px) minmax(0, 1fr);
-  grid-template-areas: "panel map";
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -15,11 +13,11 @@
 
 /* ---------------- map ---------------- */
 .mapArea {
-  grid-area: map;
-  position: relative;
+  position: absolute;
+  inset: 0;
   min-width: 0;
   min-height: 0;
-  background: var(--map-ground);
+  background: #e6ecf7;
   overflow: hidden;
 }
 .mapCanvas {
@@ -31,54 +29,64 @@
   position: absolute;
   z-index: 8;
   top: 0;
-  left: 0;
+  left: var(--panel-space);
   right: 0;
-  padding: 12px 12px 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 70px 0 12px;
   pointer-events: none;
 }
-.tabs {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
+@media (min-width: 1024px) {
+  .mapTop {
+    transition: left 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+.mapTop > * {
   pointer-events: auto;
-  padding: 2px;
-  margin: -2px;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
 }
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.topSearch {
   flex: none;
-  height: 38px;
-  padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 650;
+  width: min(380px, 100%);
+}
+.topRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  pointer-events: none;
+}
+.topRow > * {
+  pointer-events: auto;
+}
+.searchOnMap .topRow {
+  padding-top: 6px;
+}
+.chipsWrap {
+  min-width: 0;
+  flex: 1;
+  pointer-events: none;
+}
+.chipsWrap > * {
+  pointer-events: auto;
+}
+.menuBtn {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: background 160ms ease, color 160ms ease, transform 120ms ease;
+  transition: background 150ms ease;
 }
-.tab:hover {
-  color: var(--brand);
-}
-.tab:active {
-  transform: scale(0.97);
-}
-.tabOn,
-.tabOn:hover {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
+.menuBtn:hover {
+  background: var(--surface-3);
 }
 
 /* ---- bottom overlays: pick bar & tapped place ---- */
@@ -86,10 +94,10 @@
 .placeSheet {
   position: absolute;
   z-index: 9;
-  left: 50%;
+  left: calc(50% + var(--panel-space) / 2);
   bottom: 16px;
   transform: translateX(-50%);
-  width: min(560px, calc(100% - 24px));
+  width: min(560px, calc(100% - var(--panel-space) - 24px));
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -270,16 +278,65 @@
 
 /* ---------------- panel ---------------- */
 .panel {
-  grid-area: panel;
-  position: relative;
-  z-index: 10;
+  position: absolute;
+  z-index: 12;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  width: 384px;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   background: var(--surface);
-  border-right: 1px solid var(--line);
-  box-shadow: 4px 0 24px rgba(15, 26, 74, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 24px;
+  box-shadow: 0 18px 48px rgba(15, 26, 74, 0.16), 0 2px 6px rgba(15, 26, 74, 0.06);
+  overflow: hidden;
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
+}
+.panelHidden {
+  transform: translateX(calc(-100% - 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+.panelBrand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 12px 4px 18px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+}
+.brand strong {
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--brand);
+}
+.brandMark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(140deg, #4a5cf2, var(--brand) 55%, var(--brand-800));
+  box-shadow: 0 5px 14px rgba(36, 51, 196, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.panelSearch {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  padding: 6px 12px 4px;
+}
+.panelSearch > * {
+  flex: 1;
 }
 .handle {
   display: none;
@@ -288,12 +345,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 12px 10px;
+  padding: 8px 12px 10px;
   border-bottom: 1px solid var(--line);
 }
 .segment {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   flex: 1;
   gap: 4px;
   padding: 4px;
@@ -637,13 +694,20 @@
     flex-direction: column;
   }
   .mapArea {
+    position: relative;
+    inset: auto;
     flex: 1;
   }
   .panel {
+    position: relative;
+    top: auto;
+    left: auto;
+    bottom: auto;
+    width: auto;
     flex: none;
     height: 48%;
     margin-top: -18px;
-    border-right: 0;
+    border: 0;
     border-radius: 22px 22px 0 0;
     box-shadow: 0 -10px 34px rgba(15, 26, 74, 0.16);
     transition: height 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -863,10 +927,10 @@
 .routeCard {
   position: absolute;
   z-index: 9;
-  left: 50%;
+  left: calc(50% + var(--panel-space) / 2);
   bottom: 16px;
   transform: translateX(-50%);
-  width: min(640px, calc(100% - 24px));
+  width: min(640px, calc(100% - var(--panel-space) - 24px));
   display: grid;
   gap: 8px;
   padding: 10px 10px 10px 14px;
@@ -1120,5 +1184,136 @@
   }
   .routeStat {
     padding: 4px 8px;
+  }
+}
+
+/* =====================================================================
+   Map-first layout: switcher pill, menus and phone top bar
+   ===================================================================== */
+.mapTop {
+  padding-right: 12px;
+}
+.switcher {
+  flex: none;
+  max-width: 60vw;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 8px rgba(15, 26, 74, 0.1);
+}
+.switchBack,
+.switchBtn {
+  min-height: 40px;
+  font-size: 0.88rem;
+}
+.switchBack {
+  border-radius: 999px 0 0 999px;
+}
+.switchBtn {
+  border-radius: 999px;
+  padding: 0 12px 0 14px;
+  color: var(--brand);
+}
+.switchMenu {
+  min-width: 250px;
+  max-height: min(70vh, 440px);
+  overflow-y: auto;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+}
+.switchHint {
+  margin: 4px 10px 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.switchIcon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  flex: none;
+}
+.switchOn .switchIcon {
+  background: var(--brand-50);
+  color: var(--brand);
+}
+.switchItem span:not(.switchIcon) {
+  flex: 1;
+}
+.routePill {
+  right: 70px;
+}
+.askFab {
+  right: 70px;
+}
+
+@media (max-width: 1023px) {
+  .panelHead {
+    padding: 0 12px 10px;
+  }
+  .panel[data-sheet="min"] .panelHead {
+    padding-bottom: 12px;
+  }
+  .switcher {
+    max-width: 52vw;
+  }
+  .routePill,
+  .askFab {
+    right: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mapTop,
+  .panel {
+    transition: none;
+  }
+}
+
+/* Which search field shows is decided here, not in script. */
+@media (min-width: 1024px) {
+  .shell:not(.panelClosed) .topSearch {
+    display: none;
+  }
+  .phoneOnly {
+    display: none;
+  }
+}
+@media (max-width: 1023px) {
+  .mapTop {
+    left: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) 10px 0;
+  }
+  .topSearch {
+    width: 100%;
+  }
+  .desktopOnly,
+  .panelBrand,
+  .panelSearch {
+    display: none;
+  }
+}
+.phoneOnly {
+  display: contents;
+}
+@media (min-width: 1024px) {
+  .phoneOnly {
+    display: none;
+  }
+}
+
+/* Collapsed phone sheet: just the tabs (the assistant keeps its message box). */
+@media (max-width: 1023px) {
+  .panel[data-sheet="min"]:not([data-tab="assistant"]) .panelBody {
+    display: none;
   }
 }
