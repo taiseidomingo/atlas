@@ -50,7 +50,7 @@ export default function RootLayout({
         </header>
         <main>{children}</main>
         <footer className="footer">
-          <span>ATLAS · CvSU Imus Smart Campus Navigation</span>
+          <span>ATLAS · CvSU Imus Smart Campus Navigation · 2026</span>
         </footer>
         <ChatWidget />
       </body>
