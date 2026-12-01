@@ -56,6 +56,7 @@ import {
   floorNameKey,
   syntheticRoomNameKey,
 } from "@/lib/locationNames";
+import { useMobileUi } from "@/lib/useMobileUi";
 
 type Phase = "campus" | "in" | "building" | "out";
 type Pt = { x: number; y: number };
@@ -475,6 +476,10 @@ function zoomTransform(id: BuildingId): string {
 
 // Marker height on screen, in CSS pixels, whatever the zoom level.
 const PIN_PX = 40;
+// Phones: smaller markers so they don't hide the rooms around them.
+const PIN_PX_MOBILE = 30;
+// Phones: route tags (floor change, exit) drawn at this fraction of full size.
+const TAG_SCALE_MOBILE = 0.82;
 // Marker drawing height in its own units (see the path below).
 const PIN_UNITS = 32;
 
@@ -502,7 +507,9 @@ function Pin({
   title?: string;
 }) {
   const { baseWidth } = useMapScale();
-  const k = PIN_PX / PIN_UNITS / Math.max(0.0001, baseWidth / viewBoxWidth);
+  const mobile = useMobileUi();
+  const k =
+    (mobile ? PIN_PX_MOBILE : PIN_PX) / PIN_UNITS / Math.max(0.0001, baseWidth / viewBoxWidth);
   return (
     <g transform={`translate(${x} ${y})`} pointerEvents="none">
       <g
@@ -536,6 +543,24 @@ function Pin({
 }
 
 /**
+ * A route path: a thin white edge, the route colour, and small dots that
+ * flow from the start (A) toward the destination (B). Stroke widths are in
+ * screen pixels (non-scaling) and set in CSS, so the line stays slim at
+ * every zoom level and never hides the rooms and hallways under it.
+ */
+function RouteLine({ points }: { points: Pt[] }) {
+  if (points.length < 2) return null;
+  const d = points.map((p) => `${p.x},${p.y}`).join(" ");
+  return (
+    <g pointerEvents="none">
+      <polyline points={d} className={styles.routeCasing} vectorEffect="non-scaling-stroke" />
+      <polyline points={d} className={styles.route} vectorEffect="non-scaling-stroke" />
+      <polyline points={d} className={styles.routeFlow} vectorEffect="non-scaling-stroke" />
+    </g>
+  );
+}
+
+/**
  * Small route marker (floor change, exit, entrance) that keeps the same
  * on-screen size at every zoom level. Tappable when it leads somewhere.
  */
@@ -558,8 +583,9 @@ function Tag({
   lift?: number;
 }) {
   const { baseWidth } = useMapScale();
-  // 1 unit inside the marker = 1 CSS pixel at zoom 1.
-  const k = 1 / Math.max(0.0001, baseWidth / viewBoxWidth);
+  const mobile = useMobileUi();
+  // 1 unit inside the marker = 1 CSS pixel at zoom 1 (a bit less on phones).
+  const k = (mobile ? TAG_SCALE_MOBILE : 1) / Math.max(0.0001, baseWidth / viewBoxWidth);
   const w = label.length * 7.4 + 22;
   return (
     <g
@@ -2722,20 +2748,7 @@ export default function CampusMap({
                   })}
                 </g>
 
-                {campusRoute.length > 1 && (
-                  <g pointerEvents="none">
-                    <polyline
-                      points={campusRoute.map((p) => `${p.x},${p.y}`).join(" ")}
-                      className={styles.routeCasing}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                    <polyline
-                      points={campusRoute.map((p) => `${p.x},${p.y}`).join(" ")}
-                      className={styles.route}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </g>
-                )}
+                <RouteLine points={campusRoute} />
 
                 {highlightId &&
                   highlightId !== startId &&
@@ -3076,22 +3089,9 @@ export default function CampusMap({
                       );
                     })}
 
-                    {indoorRoute.map((line, i) =>
-                      line.length > 1 ? (
-                        <g key={i} pointerEvents="none">
-                          <polyline
-                            points={line.map((p) => `${p.x},${p.y}`).join(" ")}
-                            className={styles.routeCasing}
-                            vectorEffect="non-scaling-stroke"
-                          />
-                          <polyline
-                            points={line.map((p) => `${p.x},${p.y}`).join(" ")}
-                            className={styles.route}
-                            vectorEffect="non-scaling-stroke"
-                          />
-                        </g>
-                      ) : null,
-                    )}
+                    {indoorRoute.map((line, i) => (
+                      <RouteLine key={i} points={line} />
+                    ))}
 
                     {builderMode &&
                       builderPoints

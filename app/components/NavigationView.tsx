@@ -768,8 +768,23 @@ export default function NavigationView() {
     </div>
   );
 
-  // Height of the overlays along the top of the map (kept out of framing).
-  const topInset = sheetLayout ? (showChips ? 116 : 70) : panelVisible ? 64 : 76;
+  // Height of the overlays along the top of the map (kept out of framing,
+  // and where the floor rail starts). Measured from the real top bar, since
+  // its rows come and go (building switcher, category chips, full map);
+  // the fixed numbers only cover the first paint.
+  const mapTopRef = useRef<HTMLDivElement>(null);
+  const [mapTopH, setMapTopH] = useState<number | null>(null);
+  useEffect(() => {
+    const el = mapTopRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setMapTopH(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const topInset =
+    mapTopH ?? (sheetLayout ? (showChips ? 116 : 70) : panelVisible ? 64 : 76);
 
   return (
     <div
@@ -812,7 +827,7 @@ export default function NavigationView() {
           />
         </div>
 
-        <div className={styles.mapTop}>
+        <div className={styles.mapTop} ref={mapTopRef}>
           {/* Phones always; desktop only while the side panel is hidden (CSS decides,
               so the first paint is right before scripts run). */}
           <div className={styles.topSearch}>

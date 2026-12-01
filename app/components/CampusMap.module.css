@@ -13,6 +13,10 @@
   --start: #16a34a;
   --dest: #dc2626;
   --route: #f59e0b;
+  /* Route line widths in screen pixels (non-scaling strokes). */
+  --route-casing-w: 6.5px;
+  --route-w: 4px;
+  --route-flow-w: 1.8px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -279,13 +283,23 @@
 .route {
   fill: none;
   stroke: var(--route);
-  stroke-width: 6;
+  stroke-width: var(--route-w);
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 9 7;
+  pointer-events: none;
+}
+/* Small white dots moving from A toward B: shows the direction of travel
+   without making the line any wider. */
+.routeFlow {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: var(--route-flow-w);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 0.1 11;
+  opacity: 0.95;
   animation: dash 0.9s linear infinite;
   pointer-events: none;
-  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
 }
 
 .clExitMarker circle {
@@ -311,14 +325,14 @@
 
 @keyframes dash {
   to {
-    stroke-dashoffset: -16;
+    stroke-dashoffset: -11.1;
   }
 }
 
 .routeCasing {
   fill: none;
   stroke: #ffffff;
-  stroke-width: 12;
+  stroke-width: var(--route-casing-w);
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.92;
@@ -700,6 +714,7 @@
   .indoorEnter,
   .indoorExit,
   .route,
+  .routeFlow,
   .pinBob,
   .pinRing {
     animation: none;
@@ -1736,4 +1751,80 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* =====================================================================
+   Phones (APK and mobile browsers): compact floor rail, slimmer route,
+   smaller map controls so the floor plan stays the focus.
+   ===================================================================== */
+:global(html[data-ui="mobile"]) .root {
+  --route-casing-w: 5.5px;
+  --route-w: 3.2px;
+  --route-flow-w: 1.5px;
+}
+:global(html[data-ui="mobile"]) .floorRail {
+  left: 8px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+}
+:global(html[data-ui="mobile"]) .floorRailHigh {
+  left: calc(var(--map-inset-left, 0px) + 8px);
+  top: calc(var(--map-inset-top, 52px) + 6px);
+}
+:global(html[data-ui="mobile"]) .floorRail .floorBtn {
+  min-width: 36px;
+  max-width: 52px;
+  height: 32px;
+  padding: 0 5px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+:global(html[data-ui="mobile"]) .floorRail .floorOnRoute {
+  box-shadow: inset 0 0 0 1.5px rgba(245, 158, 11, 0.75);
+}
+:global(html[data-ui="mobile"]) .floorRail .floorActive,
+:global(html[data-ui="mobile"]) .floorRail .floorActive:hover {
+  box-shadow: 0 2px 6px rgba(36, 51, 196, 0.3);
+}
+:global(html[data-ui="mobile"]) .floorMark {
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+}
+:global(html[data-ui="mobile"]) .zoomControls {
+  right: 8px;
+  gap: 0;
+  padding: 3px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+}
+:global(html[data-ui="mobile"]) .zoomBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+:global(html[data-ui="mobile"]) .zoomBtn svg {
+  width: 18px;
+  height: 18px;
+}
+:global(html[data-ui="mobile"]) .zoomSep {
+  margin: 2px 7px;
+}
+:global(html[data-ui="mobile"]) .legend {
+  right: 54px;
+  min-width: 160px;
+  padding: 10px 12px;
+  font-size: 12.5px;
 }
