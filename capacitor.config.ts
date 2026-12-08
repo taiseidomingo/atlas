@@ -83,7 +83,8 @@ const config: CapacitorConfig = {
       showSpinner: false,
     },
     StatusBar: {
-      style: "DARK",
+      // Named after the background: LIGHT means dark icons.
+      style: "LIGHT",
       backgroundColor: "#f4f7fd",
       overlaysWebView: false,
     },

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The navigation bar is black before Android 15, and see-through from then on. -->
+    <bool name="lightNavigationBar">false</bool>
+</resources>

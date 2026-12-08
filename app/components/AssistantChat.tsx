@@ -132,7 +132,7 @@ export default function AssistantChat({
       {onClose && (
         <header className={styles.head}>
           <div className={styles.headText}>
-            <strong>Ask ATLAS Ver 1.0</strong>
+            <strong>Ask ATLAS Ver 2.0</strong>
           </div>
           <button type="button" className={styles.iconBtn} onClick={() => chat.reset()} title="New conversation" aria-label="New conversation">
             <Icon name="refresh" size={18} />
