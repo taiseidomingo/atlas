@@ -23,6 +23,7 @@ import CampusMap, {
 } from "./CampusMap";
 import AssistantChat from "./AssistantChat";
 import Icon from "./Icon";
+import { ConnectionChip, LocationCard, LocationNotice, LocationPill } from "./LocationUI";
 import {
   CategoryChips,
   ExplorePanel,
@@ -33,12 +34,13 @@ import {
   type ExploreCat,
 } from "./MapExplore";
 import { routingGraph, routingNodeById } from "@/lib/routingGraph";
-import { geoReady, toMapPoint } from "@/lib/geo";
 import { getPlaceInfo } from "@/lib/placeInfo";
 import { buildingById, buildingOfNode } from "@/lib/mapData";
 import type { BuildingId } from "@/lib/mapData";
 import { buildingDisplayName, displayName, floorDisplayName } from "@/lib/locationNames";
 import { buildRouteGuide, type NameLookup } from "@/lib/routeGuide";
+import { liveLocation } from "@/lib/locationStore";
+import { offlineMapHint, saveOfflineMap, useOfflineMap } from "@/lib/offlineMap";
 import { nav, useNav } from "@/lib/navStore";
 import { chat, useChat } from "@/lib/chatStore";
 import styles from "./NavigationView.module.css";
@@ -46,32 +48,11 @@ import styles from "./NavigationView.module.css";
 type Focus = (MapFocus & { nonce: number }) | null;
 type Tab = "explore" | "assistant" | "directions";
 type Sheet = "min" | "mid" | "max";
-type LocStatus = "locating" | "onCampus" | "offCampus" | "denied" | "unavailable" | "uncalibrated";
 
 const known = new Set(selectGroups.flatMap((g) => g.options.map((o) => o.id)));
-const outdoorNodes = routingGraph.nodes.filter((n) => !buildingOfNode(n.id));
-
-function nearestOutdoor(p: { x: number; y: number }) {
-  let best = outdoorNodes[0];
-  let bestD = Infinity;
-  outdoorNodes.forEach((n) => {
-    const d = Math.hypot(n.x - p.x, n.y - p.y);
-    if (d < bestD) {
-      best = n;
-      bestD = d;
-    }
-  });
-  return { node: best, dist: bestD };
-}
-
-const STATUS_TEXT: Record<LocStatus, string> = {
-  locating: "Finding your location…",
-  onCampus: "Using your live location as the starting point.",
-  offCampus: "You don't seem to be on campus — tap the map to set your start.",
-  denied: "Location is off — tap the map to set your start.",
-  unavailable: "Couldn't get your location — tap the map to set your start.",
-  uncalibrated: "Tap the map, ask the assistant, or choose places below.",
-};
+/** Entries of the From list that stand for the user's own location. */
+const LOCATE = "@locate";
+const LIVE = "@live";
 
 const BUILDING_TABS: [string, string, MapFocus][] = [
   ["campus", "Campus", { kind: "campus" }],
@@ -91,6 +72,7 @@ function PlaceSelect({
   tone,
   groups,
   labelOf,
+  liveLabel = null,
 }: {
   value: string | null;
   onChange: (v: string | null) => void;
@@ -98,6 +80,8 @@ function PlaceSelect({
   tone: "start" | "dest";
   groups: ReturnType<typeof buildSelectGroups>;
   labelOf: (id: string | null) => string;
+  /** Set while this place is the user's moving location. */
+  liveLabel?: string | null;
 }) {
   return (
     <label className={styles.field}>
@@ -108,11 +92,15 @@ function PlaceSelect({
         <span className={styles.fieldLabel}>{label}</span>
         <select
           className={styles.select}
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value || null)}
+          value={liveLabel ? LIVE : value ?? ""}
+          onChange={(e) =>
+            e.target.value === LOCATE ? liveLocation.enable() : onChange(e.target.value || null)
+          }
         >
           <option value="">{tone === "start" ? "Choose starting point" : "Choose destination"}</option>
-          {value && !known.has(value) && <option value={value}>📍 {labelOf(value)}</option>}
+          {liveLabel && <option value={LIVE}>📍 {liveLabel}</option>}
+          {tone === "start" && !liveLabel && <option value={LOCATE}>📍 Use My Current Location</option>}
+          {value && !liveLabel && !known.has(value) && <option value={value}>📍 {labelOf(value)}</option>}
           {groups.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.options.map((o) => (
@@ -281,8 +269,9 @@ function useSheetLayout(): boolean {
 
 export default function NavigationView() {
   const params = useSearchParams();
-  const { start, dest, focus: placeFocus, routeNonce, picking, candidate } = useNav();
+  const { start, dest, focus: placeFocus, routeNonce, picking, candidate, live } = useNav();
   const { mapRequest, messages } = useChat();
+  const offlineMap = useOfflineMap();
   const adminTool = useMemo<AdminMapTool | null>(() => {
     const value = params.get("admin");
     return value === "names" || value === "nodes" ? value : null;
@@ -303,8 +292,6 @@ export default function NavigationView() {
   const [route, setRoute] = useState<RouteSummary | null>(null);
   const focusNonce = useRef(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [userPos, setUserPos] = useState<{ x: number; y: number } | null>(null);
-  const [status, setStatus] = useState<LocStatus>(geoReady() ? "locating" : "uncalibrated");
   const [tab, setTab] = useState<Tab>("explore");
   const [exploreCat, setExploreCat] = useState<ExploreCat | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -345,7 +332,6 @@ export default function NavigationView() {
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
   const sheetLayout = useSheetLayout();
-  const manualStart = useRef(false);
 
   // Deep links: /navigation?from=…&to=… (home search, older chat links).
   const appliedParams = useRef(false);
@@ -390,32 +376,6 @@ export default function NavigationView() {
     };
   }, []);
 
-  // Live GPS (only once the campus map has calibration anchors).
-  useEffect(() => {
-    if (!geoReady() || !("geolocation" in navigator)) {
-      if (geoReady()) setTimeout(() => setStatus("unavailable"), 0);
-      return;
-    }
-    const watch = navigator.geolocation.watchPosition(
-      (pos) => {
-        const p = toMapPoint(pos.coords.latitude, pos.coords.longitude);
-        if (!p) return setStatus("unavailable");
-        const { node, dist } = nearestOutdoor(p);
-        const inside = p.x > -30 && p.x < 8030 && p.y > -30 && p.y < 4530 && dist < 400;
-        if (!inside) {
-          setUserPos(null);
-          return setStatus("offCampus");
-        }
-        setUserPos(p);
-        setStatus("onCampus");
-        if (!manualStart.current) nav.setStart(node.id);
-      },
-      (err) => setStatus(err.code === 1 ? "denied" : "unavailable"),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
-    );
-    return () => navigator.geolocation.clearWatch(watch);
-  }, []);
-
   const clientNames = useMemo<NameLookup>(
     () => ({
       place: (id, fallback) => displayName(names, id, fallback),
@@ -425,16 +385,11 @@ export default function NavigationView() {
     [names],
   );
 
-  const guide = useMemo(
-    () => (start && dest ? buildRouteGuide(start, dest, clientNames) : null),
-    [start, dest, clientNames],
-  );
-
-  const labelOf = useCallback(
-    (id: string | null) => {
-      if (!id) return "";
+  /** Name of a place, or of the nearest one for a spot on a path. */
+  const nearestName = useCallback(
+    (id: string): string | null => {
       const n = routingNodeById.get(id);
-      if (!n) return id;
+      if (!n) return null;
       if (n.kind !== "junction") return getPlaceInfo(id, names)?.name ?? n.name;
       // A tapped spot on a path: describe it by the nearest named place.
       const b = buildingOfNode(id);
@@ -448,9 +403,34 @@ export default function NavigationView() {
           best = m.id;
         }
       }
-      return best ? `Pinned spot near ${getPlaceInfo(best, names)?.name ?? best}` : "Pinned spot";
+      return best ? getPlaceInfo(best, names)?.name ?? best : null;
     },
     [names],
+  );
+
+  const labelOf = useCallback(
+    (id: string | null) => {
+      if (!id) return "";
+      const near = nearestName(id);
+      if (routingNodeById.get(id)?.kind !== "junction") return near ?? id;
+      return near ? `Pinned spot near ${near}` : "Pinned spot";
+    },
+    [nearestName],
+  );
+
+  /** Point A while it follows the user. */
+  const liveLabel = useMemo(() => {
+    if (!live || !start) return null;
+    const near = nearestName(start);
+    return near ? `Your current location (near ${near})` : "Your current location";
+  }, [live, start, nearestName]);
+
+  const guide = useMemo(
+    () =>
+      start && dest
+        ? buildRouteGuide(start, dest, clientNames, liveLabel?.replace(/^Your/, "your"))
+        : null,
+    [start, dest, clientNames, liveLabel],
   );
 
   const goTo = useCallback((f: MapFocus) => {
@@ -503,11 +483,6 @@ export default function NavigationView() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [picking, setFullMap]);
-
-  const setStartManual = (id: string | null) => {
-    manualStart.current = id !== null;
-    nav.setStart(id);
-  };
 
   // ---- mobile sheet drag ---------------------------------------------------
   const shellRef = useRef<HTMLDivElement>(null);
@@ -656,6 +631,13 @@ export default function NavigationView() {
         },
         {
           icon: "locate",
+          label: "Use My Current Location",
+          hint: "Start from where you are, inside campus",
+          active: live,
+          onSelect: () => liveLocation.enable(),
+        },
+        {
+          icon: "pin",
           label: "Set where I am",
           hint: "Tap your spot on the map",
           onSelect: () => nav.beginPick(dest),
@@ -671,6 +653,14 @@ export default function NavigationView() {
           hint: "Hide panels and browse freely",
           active: fullMap,
           onSelect: () => setFullMap(!fullMap),
+        },
+        {
+          icon: "download",
+          label: "Offline map",
+          hint: offlineMapHint(offlineMap),
+          active: offlineMap.state === "saved",
+          keepOpen: true,
+          onSelect: () => void saveOfflineMap(true),
         },
       ],
     },
@@ -801,7 +791,7 @@ export default function NavigationView() {
             hideSidebar
             start={picking ? candidate : start}
             dest={dest}
-            onStartChange={setStartManual}
+            onStartChange={nav.setStart}
             onDestChange={nav.setDest}
             focus={focus}
             onViewChange={setView}
@@ -809,7 +799,6 @@ export default function NavigationView() {
             onSelect={setSelected}
             onFloorChange={setViewFloor}
             onNamesChange={setNames}
-            userPos={userPos}
             initialAdminTool={adminTool}
             focusPlace={placeFocus}
             routeNonce={routeNonce}
@@ -859,6 +848,11 @@ export default function NavigationView() {
               )}
             </div>
           )}
+          <div className={styles.mapStatus}>
+            <LocationPill />
+            <ConnectionChip />
+            <LocationNotice />
+          </div>
         </div>
 
         {fullMap && !picking && (
@@ -898,6 +892,11 @@ export default function NavigationView() {
                   <Icon name="check" size={16} /> Confirm
                 </button>
               )}
+              {!candidate && (
+                <button type="button" className={styles.btnPrimary} onClick={() => liveLocation.enable()}>
+                  <Icon name="locate" size={16} /> Use my location
+                </button>
+              )}
               <button type="button" className={styles.btnGhost} onClick={() => nav.cancelPick()}>
                 Cancel
               </button>
@@ -917,13 +916,12 @@ export default function NavigationView() {
             onClose={() => setSelected(null)}
             onDirections={() => {
               setSelected(null);
-              setTab("assistant");
+              setTab(chat.directionsTo(info.id, info.name) ? "assistant" : "directions");
               setPanelOpen(true);
               setFullMap(false);
-              chat.directionsTo(info.id, info.name);
             }}
             onStart={() => {
-              setStartManual(info.id);
+              nav.setStart(info.id);
               setSelected(null);
             }}
             onDest={() => {
@@ -974,10 +972,7 @@ export default function NavigationView() {
               <button
                 type="button"
                 className={styles.closeBtn}
-                onClick={() => {
-                  manualStart.current = false;
-                  nav.clear();
-                }}
+                onClick={() => nav.clear()}
                 aria-label="End navigation"
                 title="End navigation"
               >
@@ -1131,20 +1126,17 @@ export default function NavigationView() {
             </div>
           ) : (
             <div className={styles.directions}>
-              {status !== "uncalibrated" && (
-                <p className={styles.status}>
-                  <Icon name="info" size={15} /> {STATUS_TEXT[status]}
-                </p>
-              )}
+              <LocationCard />
 
               <div className={styles.planner}>
                 <PlaceSelect
                   value={start}
-                  onChange={setStartManual}
+                  onChange={nav.setStart}
                   label="From"
                   tone="start"
                   groups={groups}
                   labelOf={labelOf}
+                  liveLabel={liveLabel}
                 />
                 <button
                   type="button"
@@ -1174,7 +1166,6 @@ export default function NavigationView() {
                   type="button"
                   className={styles.btnGhost}
                   onClick={() => {
-                    manualStart.current = false;
                     nav.clear();
                     setSelected(null);
                   }}
@@ -1233,7 +1224,12 @@ export default function NavigationView() {
         </div>
       </aside>
 
-      <MapDrawer open={menuOpen} onClose={() => setMenuOpen(false)} sections={menuSections} />
+      <MapDrawer
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        sections={menuSections}
+        footer="Campus outline and gate positions © OpenStreetMap contributors"
+      />
     </div>
   );
 }

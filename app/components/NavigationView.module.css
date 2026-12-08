@@ -425,17 +425,6 @@
   flex-direction: column;
   gap: 14px;
 }
-.status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: 12px;
-  background: var(--brand-50);
-  color: var(--ink-2);
-  font-size: 0.84rem;
-}
 .planner {
   position: relative;
   display: grid;
@@ -1332,4 +1321,21 @@
   font-style: normal;
   font-size: 0.76rem;
   font-weight: 750;
+}
+
+/* Location button, its status and messages: own row under the search. */
+.mapTop {
+  flex-wrap: wrap;
+}
+.mapTop > .mapStatus {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+  pointer-events: none;
+}
+.mapStatus > * {
+  pointer-events: auto;
 }

@@ -1,0 +1,299 @@
+/* ---------------- marker ---------------- */
+/* Readings come about once a second: glide between them. */
+.mover {
+  transition: transform 900ms linear;
+}
+.accuracy {
+  fill: rgba(37, 99, 235, 0.13);
+  stroke: rgba(37, 99, 235, 0.45);
+  stroke-width: 1px;
+  transition: rx 600ms ease, ry 600ms ease;
+}
+.dot {
+  fill: #2563eb;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.45));
+}
+.pulse {
+  fill: #2563eb;
+  opacity: 0.25;
+  animation: pulse 2.2s ease-out infinite;
+}
+@keyframes pulse {
+  from {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+.facing {
+  fill: #2563eb;
+  opacity: 0.32;
+}
+.toPath {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 3px;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+}
+.hereTag rect {
+  fill: #ffffff;
+  filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.35));
+}
+.hereTag text {
+  fill: #1d4ed8;
+  font-size: 12.5px;
+  font-weight: 750;
+}
+.unsure .dot,
+.unsure .pulse {
+  fill: #64748b;
+}
+.unsure .accuracy {
+  fill: rgba(100, 116, 139, 0.14);
+  stroke: rgba(100, 116, 139, 0.5);
+}
+.unsure .hereTag text {
+  fill: #475569;
+}
+
+/* ---------------- pill over the map ---------------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 0 15px 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  color: var(--brand);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: left;
+  box-shadow: 0 4px 16px rgba(15, 26, 74, 0.14);
+  cursor: pointer;
+}
+.pill:hover {
+  background: var(--brand-50);
+}
+.pill small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.light {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+}
+.good {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px #dcfce7;
+}
+.fair {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px #fef3c7;
+}
+.bad {
+  background: #dc2626;
+  box-shadow: 0 0 0 3px #fee2e2;
+}
+.wait {
+  background: #2563eb;
+  box-shadow: 0 0 0 3px #dbeafe;
+  animation: blink 1.2s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---------------- connection ---------------- */
+.chip {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: 0.74rem;
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(15, 26, 74, 0.1);
+}
+.chip_online {
+  color: #15803d;
+}
+.chip_weak {
+  background: #fef3c7;
+  color: #92400e;
+}
+.chip_offline {
+  background: #334155;
+  color: #ffffff;
+}
+
+/* ---------------- message ---------------- */
+/* Hangs below the pill, so a message never shifts the map's own layout. */
+.notice {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: min(430px, 100%);
+  padding: 12px 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.noticeIcon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 11px;
+  background: #fef3c7;
+  color: #b45309;
+}
+.noticeGood {
+  background: #dcfce7;
+  color: #15803d;
+}
+.noticeBody {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  line-height: 1.42;
+  color: var(--ink-2);
+}
+.noticeBody strong {
+  color: var(--ink);
+}
+.noticeBody p {
+  margin: 0 0 4px;
+}
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.noticeActions button {
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--brand);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.noticeClose {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* ---------------- route panel ---------------- */
+.card {
+  display: grid;
+  gap: 8px;
+}
+.cardButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 46px;
+  border: 1px solid #bfdbfe;
+  border-radius: 13px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 0.93rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.cardButton:hover {
+  background: #dbeafe;
+}
+.cardHint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+.cardStatus {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+.cardStatus > div {
+  flex: 1;
+  min-width: 0;
+}
+.cardStatus .light {
+  margin-top: 5px;
+}
+.cardStatus strong {
+  font-size: 0.9rem;
+}
+.cardStatus p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+.cardStatus .arrived {
+  color: #15803d;
+  font-weight: 700;
+}
+.cardOff {
+  flex: none;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.79rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mover {
+    transition: none;
+  }
+  .pulse,
+  .wait {
+    animation: none;
+  }
+}

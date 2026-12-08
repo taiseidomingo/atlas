@@ -17,6 +17,8 @@ import ZoomPan, {
   type MapToggle,
   type ZoomTarget,
 } from "./ZoomPan";
+import { FixedStartOnly, UserLocationMarker } from "./LocationUI";
+import { getLocation, useLocationCenter } from "@/lib/locationStore";
 import campusMap01 from "../assets/ATLAS-map-01.png";
 import campusMap02 from "../assets/ATLAS-map-02.png";
 import campusMap03 from "../assets/ATLAS-map-03.png";
@@ -934,7 +936,6 @@ interface CampusMapProps {
   /** Floor shown inside a building (null on the campus overview). */
   onFloorChange?: (floor: number | null) => void;
   onNamesChange?: (names: Record<string, string>) => void;
-  userPos?: { x: number; y: number } | null;
   /** Admin tool to open on load (from the admin dashboard). Ignored for non-admins. */
   initialAdminTool?: AdminMapTool | null;
   /** Fly to this place and highlight it (new nonce = new request). */
@@ -969,7 +970,6 @@ export default function CampusMap({
   onSelect,
   onFloorChange,
   onNamesChange,
-  userPos,
   initialAdminTool = null,
   focusPlace = null,
   routeNonce = 0,
@@ -1536,7 +1536,8 @@ export default function CampusMap({
     // Campus: every pin (rooms show at their building) plus the route.
     const pts: Pt[] = ids.map(pinPosCampus).filter((p): p is Pt => !!p);
     if (route && campusRoute.length > 1) pts.push(...campusRoute);
-    if (pts.length === 0 && userPos) pts.push(userPos);
+    const { point } = getLocation();
+    if (pts.length === 0 && point) pts.push(point);
     if (pts.length === 0) {
       setLocateNote("Nothing pinned yet. Search or tap a place to pin it.");
       return;
@@ -1561,9 +1562,32 @@ export default function CampusMap({
     indoorWidth,
     route,
     campusRoute,
-    userPos,
     goToView,
   ]);
+
+  // "Use My Current Location": move to the blue dot.
+  const center = useLocationCenter();
+  const appliedCenter = useRef(center);
+  useEffect(() => {
+    if (appliedCenter.current === center) return;
+    const timer = setTimeout(() => {
+      appliedCenter.current = center;
+      const { point } = getLocation();
+      if (!point) return;
+      goToView(null, null);
+      setZoomTarget({
+        key: "campus",
+        nonce: ++targetNonce.current,
+        frame: {
+          kind: "point",
+          fx: point.x / CAMPUS_VIEWBOX.w,
+          fy: point.y / CAMPUS_VIEWBOX.h,
+          width: MAP_WIDTH.campusPlace,
+        },
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [center, goToView]);
 
   // A new route: frame it - the campus part, or the start floor for routes
   // that stay inside one building. Short routes are shown close up, long
@@ -2790,41 +2814,25 @@ export default function CampusMap({
                       />
                     ) : null;
                   })()}
-                {startId &&
-                  (() => {
-                    const p = pinPosCampus(startId);
-                    return p ? (
-                      <Pin
-                        x={p.x}
-                        y={p.y}
-                        color="#16a34a"
-                        label="A"
-                        viewBoxWidth={CAMPUS_VIEWBOX.w}
-                        ring={picking}
-                        title="Starting point"
-                      />
-                    ) : null;
-                  })()}
+                <FixedStartOnly>
+                  {startId &&
+                    (() => {
+                      const p = pinPosCampus(startId);
+                      return p ? (
+                        <Pin
+                          x={p.x}
+                          y={p.y}
+                          color="#16a34a"
+                          label="A"
+                          viewBoxWidth={CAMPUS_VIEWBOX.w}
+                          ring={picking}
+                          title="Starting point"
+                        />
+                      ) : null;
+                    })()}
+                </FixedStartOnly>
 
-                {userPos && (
-                  <g pointerEvents="none">
-                    <circle
-                      cx={userPos.x}
-                      cy={userPos.y}
-                      r={14}
-                      fill="#2563eb"
-                      opacity={0.18}
-                    />
-                    <circle
-                      cx={userPos.x}
-                      cy={userPos.y}
-                      r={6}
-                      fill="#2563eb"
-                      stroke="#ffffff"
-                      strokeWidth={2}
-                    />
-                  </g>
-                )}
+                <UserLocationMarker />
                 {builderMode &&
                   builderPoints
                     .filter((point) => point.mapKey === "campus")

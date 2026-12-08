@@ -478,16 +478,20 @@ export interface DrawerItem {
   href?: string;
   onSelect?: () => void;
   active?: boolean;
+  /** Stay in the menu after choosing it, to see the result there. */
+  keepOpen?: boolean;
 }
 
 export function MapDrawer({
   open,
   onClose,
   sections,
+  footer,
 }: {
   open: boolean;
   onClose: () => void;
   sections: { title: string; items: DrawerItem[] }[];
+  footer?: string;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -565,7 +569,7 @@ export function MapDrawer({
                           className={styles.drawerItem}
                           aria-pressed={item.active}
                           onClick={() => {
-                            onClose();
+                            if (!item.keepOpen) onClose();
                             item.onSelect?.();
                           }}
                         >
@@ -578,6 +582,7 @@ export function MapDrawer({
               </ul>
             </Fragment>
           ))}
+          {footer && <p className={styles.drawerFooter}>{footer}</p>}
         </nav>
       </div>
     </div>

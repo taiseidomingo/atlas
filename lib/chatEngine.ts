@@ -82,6 +82,7 @@ export function sanitizeContext(raw: Partial<ChatContext> | undefined): ChatCont
   const c = raw ?? {};
   return {
     startId: isNode(c.startId) ? c.startId : null,
+    startOnDevice: c.startOnDevice === true,
     destinationId: isNode(c.destinationId) ? c.destinationId : null,
     lastPlaceId: isNode(c.lastPlaceId) ? c.lastPlaceId : null,
     previousPlaceId: isNode(c.previousPlaceId) ? c.previousPlaceId : null,
@@ -185,6 +186,15 @@ export function handleChat(req: ChatRequest, deps: EngineDeps): ChatResponse | n
         dest.id,
         "",
       );
+    }
+    if (ctx.startOnDevice) {
+      return {
+        reply: `Here's the way to **${dest.name}** from your current location. It's on the map.`,
+        context: fresh({ destinationId: dest.id, ...remember(dest.id) }),
+        command: { type: "route-here", destinationId: dest.id },
+        place: card(dest),
+        quickReplies: ["Change starting point", "Clear the route"],
+      };
     }
     return askForStart(dest);
   }
@@ -296,7 +306,13 @@ export function handleChat(req: ChatRequest, deps: EngineDeps): ChatResponse | n
         quickReplies: ["Change starting point"],
       };
     }
-    return askForStart(null, "I don't know your location yet (live GPS isn't calibrated for this campus map).");
+    if (ctx.startOnDevice) {
+      return {
+        reply: "Your location is the starting point on the map. Only your device knows where that is, so I can't name it.",
+        context: fresh({}),
+      };
+    }
+    return askForStart(null, "I don't know your location yet. You can tap **Use my location** on the map.");
   }
 
   if (RE.changeStart.test(message) && !hasPlaceWords) {

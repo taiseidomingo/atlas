@@ -10,6 +10,8 @@ export type Awaiting = "start" | "directions-offer" | null;
 export interface ChatContext {
   /** Confirmed starting point (map node id). */
   startId: string | null;
+  /** The start is the user's own location: known to their device, never sent. */
+  startOnDevice: boolean;
   /** Current destination (map node id). */
   destinationId: string | null;
   /** Last place the assistant talked about ("show it", "take me there"). */
@@ -24,6 +26,7 @@ export interface ChatContext {
 
 export const EMPTY_CONTEXT: ChatContext = {
   startId: null,
+  startOnDevice: false,
   destinationId: null,
   lastPlaceId: null,
   previousPlaceId: null,
@@ -38,6 +41,8 @@ export type MapCommand =
   | { type: "set-start"; placeId: string }
   | { type: "route"; startId: string; destinationId: string }
   | { type: "pick-start"; destinationId: string | null }
+  /** Route from the start only the device knows. */
+  | { type: "route-here"; destinationId: string }
   | { type: "clear" };
 
 export interface ChatPlace {

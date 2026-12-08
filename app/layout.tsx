@@ -4,6 +4,7 @@ import "./global.css";
 import ChatWidget from "./components/ChatWidget";
 import NavLinks from "./components/NavLinks";
 import Icon from "./components/Icon";
+import OfflineSetup from "./components/OfflineSetup";
 
 export const metadata: Metadata = {
   title: "ATLAS | Smart Campus Navigation",
@@ -53,6 +54,7 @@ export default function RootLayout({
           <span>ATLAS · CvSU Imus Smart Campus Navigation · 2026</span>
         </footer>
         <ChatWidget />
+        <OfflineSetup />
       </body>
     </html>
   );

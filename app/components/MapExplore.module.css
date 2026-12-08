@@ -653,3 +653,9 @@
     transition: none;
   }
 }
+
+.drawerFooter {
+  margin: 14px 12px 6px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}

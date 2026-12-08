@@ -98,6 +98,8 @@ export function buildRouteGuide(
   startId: string,
   destId: string,
   names: NameLookup,
+  /** What to call the start, when it is the user's own position. */
+  startLabel?: string,
 ): RouteGuide | null {
   const result = computePath(startId, destId);
   if (!result) return null;
@@ -136,7 +138,7 @@ export function buildRouteGuide(
     distance: s.distance,
   }));
 
-  const startName = nodeLabel(names, startId);
+  const startName = startLabel ?? nodeLabel(names, startId);
   const destName = nodeLabel(names, destId);
   const steps: string[] = [];
   steps.push(

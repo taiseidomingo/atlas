@@ -14,6 +14,7 @@ const PATHS = {
   locate: "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
   arrowLeft: "M19 12H5 M11 6l-6 6 6 6",
   arrowRight: "M5 12h14 M13 6l6 6-6 6",
+  download: "M12 4v11 M7.5 11 12 15.5 16.5 11 M5 19.5h14",
   refresh: "M20 11a8 8 0 0 0-14.3-4.9L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.3 4.9L20 16 M20 20v-4h-4",
   chevronUp: "M6 15l6-6 6 6",
   chevronDown: "M6 9l6 6 6-6",

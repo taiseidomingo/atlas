@@ -124,7 +124,18 @@ Apple guideline 4.2 can reject apps that are only a website wrapper; the native 
 
 **Production checklist:** set `SESSION_SECRET`, `ADMIN_PIN`, `GEMINI_API_KEY` (and the Upstash Redis variables on Vercel) on the server, never in the app; serve over HTTPS.
 
+## Live location and offline use
+
+- **Use My Current Location** (on the map) makes the user's position Point A while they are inside the campus. Location is asked for only on that tap, and reading stops when the map is closed or hidden.
+- Everything runs on the device: the campus boundary (`lib/geofence.ts`), the Kalman filter (`lib/positionFilter.ts`), steps and compass (`lib/motion.ts`) and routing. A start taken from GPS is never sent to the server; the assistant is only told that there is one.
+- `lib/geo.ts` places real coordinates on the map. The campus outline and gate positions come from OpenStreetMap (ODbL, credited in the menu). If the marker is consistently off in one area, correct it there.
+- **Offline:** `public/sw.js` saves the map pages, floor plans and room names on the first online visit, and again when a new version is out. The menu's *Offline map* item updates it by hand. This needs a production build (`npm run build`, `npm start`) on https or localhost; `npm run dev` does not save anything.
+- The assistant, logins and room claims still need internet.
+
+Run the tests with `npm test` (Node 22.18 or newer, for TypeScript without a build step).
+
 ## Known limitations
 
-- Live GPS positioning is still disabled: `GEO_ANCHORS` in `lib/geo.ts` is empty, and the on-campus bounds in `NavigationView.tsx` are for the old map size. Needs real calibration points.
+- Live location was tested with simulated positions only. It still needs a walk on campus with real phones. GPS is weak inside buildings and can't tell floors apart, so people indoors should choose their room as the start.
+- The map is a drawing, not to scale. The east section of the campus isn't drawn, so people there appear at its nearest edge, and displayed distances and walking times are longer than in reality.
 - No database: data lives in `data/` files (server with a disk) or a few Upstash Redis keys (Vercel). On a server with a disk, room claims are kept in memory only and reset when the server restarts.

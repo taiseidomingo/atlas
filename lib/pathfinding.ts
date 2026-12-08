@@ -1,4 +1,4 @@
-import { CampusGraph, NodeId } from "./graph";
+import type { CampusGraph, NodeId } from "./graph";
 
 interface DijkstraResult {
   path: NodeId[];
